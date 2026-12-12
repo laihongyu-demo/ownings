@@ -1,0 +1,12 @@
+# 统一换行符为 LF（Go 的 gofmt 门槛要求）
+* text=auto eol=lf
+
+# 二进制文件不做换行转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.xlsx binary
+*.exe binary
