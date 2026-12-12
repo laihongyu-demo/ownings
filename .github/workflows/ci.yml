@@ -1,0 +1,89 @@
+name: CI
+
+# 合并门槛（需求文档 12.3）：gofmt → go vet → go test → Windows/Linux 双构建
+# 四件套全绿才可合并。
+
+on:
+  push:
+    branches:
+      - master
+      - develop
+      - 'release/**'
+      - 'feature/**'
+  pull_request:
+    branches:
+      - master
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: CI 四件套
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # 仓库尚未引入 Go module 时（建仓初期），跳过四件套而不是直接失败。
+      - name: 检测 Go module
+        id: detect
+        run: |
+          if [ -f go.mod ]; then
+            echo "has_go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_go=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::尚未引入 go.mod，跳过 CI 四件套"
+          fi
+
+      - name: 安装 Go
+        if: steps.detect.outputs.has_go == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: gofmt（必须零输出）
+        if: steps.detect.outputs.has_go == 'true'
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::以下文件未通过 gofmt，请执行 gofmt -w"
+            echo "$unformatted"
+            exit 1
+          fi
+          echo "gofmt 检查通过"
+
+      - name: go vet
+        if: steps.detect.outputs.has_go == 'true'
+        env:
+          CGO_ENABLED: '0'
+        run: go vet ./...
+
+      - name: go test
+        if: steps.detect.outputs.has_go == 'true'
+        env:
+          CGO_ENABLED: '0'
+        run: go test ./...
+
+      - name: 构建 Windows
+        if: steps.detect.outputs.has_go == 'true'
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: go build ./...
+
+      - name: 构建 Linux
+        if: steps.detect.outputs.has_go == 'true'
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: go build ./...
