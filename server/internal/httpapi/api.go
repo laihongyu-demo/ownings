@@ -35,6 +35,17 @@ func (a *API) Routes() http.Handler {
 		r.Post("/{id}/activate", a.activate)
 		r.Patch("/{id}/opening", a.updateOpening)
 	})
+	r.Route("/api/transactions", func(r chi.Router) {
+		r.Get("/", a.listTransactions)
+		r.Post("/", a.createTransaction)
+		r.Get("/{id}", a.getTransaction)
+	})
+	r.Post("/api/transfers", a.createTransfer)
+	r.Route("/api/templates", func(r chi.Router) {
+		r.Get("/", a.listTemplates)
+		r.Post("/", a.createTemplate)
+		r.Delete("/{id}", a.deleteTemplate)
+	})
 	return r
 }
 
