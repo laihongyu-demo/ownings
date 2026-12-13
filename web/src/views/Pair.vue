@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api.js'
+import { refreshAuth } from '../auth.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -24,6 +25,8 @@ async function claim() {
   error.value = ''
   try {
     done.value = await api.claimPairing({ code: code.value.trim(), device_name: name.value })
+    // 配对成功后立刻刷新全局鉴权状态，否则 App 的「未配对」提示会一直挂着
+    await refreshAuth()
   } catch (e) {
     error.value = e.message
   } finally {

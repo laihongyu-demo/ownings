@@ -1,24 +1,16 @@
 <script setup>
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
-import { api } from './api.js'
+import { authorized, authChecked, refreshAuth } from './auth.js'
 
 const route = useRoute()
 const title = computed(() => route.meta.title || 'Ownings')
-const authorized = ref(true)
-const checked = ref(false)
+// 配对页本身不需要提示「未配对」
+const showAuthBanner = computed(
+  () => authChecked.value && !authorized.value && route.path !== '/pair',
+)
 
-onMounted(async () => {
-  try {
-    const s = await api.authState()
-    authorized.value = s.authorized
-  } catch {
-    // 状态接口本身出错时不阻塞页面，各页面会显示自己的错误
-    authorized.value = true
-  } finally {
-    checked.value = true
-  }
-})
+onMounted(refreshAuth)
 
 const nav = [
   { to: '/overview', label: '总览' },
@@ -53,7 +45,7 @@ const nav = [
 
     <!-- 未配对设备的引导：不能让用户只看到一堆 401 -->
     <div
-      v-if="checked && !authorized"
+      v-if="showAuthBanner"
       class="mb-6 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200"
     >
       这台设备尚未配对，无法读取数据。

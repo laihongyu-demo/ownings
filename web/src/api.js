@@ -6,6 +6,12 @@
 
 const BASE = ''
 
+// 401 的处理由上层注册（见 auth.js），避免这里反向 import 造成循环依赖。
+let unauthorizedHandler = null
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = fn
+}
+
 async function request(path, options = {}) {
   const res = await fetch(BASE + path, {
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...(options.headers || {}) },
@@ -25,6 +31,8 @@ async function request(path, options = {}) {
   }
 
   if (!res.ok) {
+    // 令牌被吊销或过期时，任何一次请求都应立刻让界面回到「未配对」状态
+    if (res.status === 401 && unauthorizedHandler) unauthorizedHandler()
     const msg = (body && body.error) || `请求失败（HTTP ${res.status}）`
     throw new Error(msg)
   }
