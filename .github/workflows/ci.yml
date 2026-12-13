@@ -49,16 +49,23 @@ jobs:
           go-version: '1.27.5'
           cache: true
 
+      # 只检查 git 跟踪的 .go 文件：模块缓存位于仓库内 .devcache/（沙箱限制所致），
+      # `gofmt -l .` 会走进去把第三方源码一起列出来，造成假失败。
       - name: gofmt（必须零输出）
         if: steps.detect.outputs.has_go == 'true'
         run: |
-          unformatted="$(gofmt -l .)"
+          mapfile -t files < <(git ls-files '*.go')
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "没有 Go 文件，跳过"
+            exit 0
+          fi
+          unformatted="$(gofmt -l "${files[@]}")"
           if [ -n "$unformatted" ]; then
             echo "::error::以下文件未通过 gofmt，请执行 gofmt -w"
             echo "$unformatted"
             exit 1
           fi
-          echo "gofmt 检查通过"
+          echo "gofmt 检查通过（${#files[@]} 个文件）"
 
       - name: go vet
         if: steps.detect.outputs.has_go == 'true'

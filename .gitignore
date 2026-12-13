@@ -10,8 +10,15 @@
 # ---- 构建产物 ----
 /ownings
 /ownings.exe
+/*.exe
 /dist/
 *.test
+
+# ---- M0 spike 构建产物（源码入库，二进制不入库）----
+/docs/spike/*.exe
+/docs/spike/spike-embed-linux
+# spike 运行时落盘的上传文件（双击 exe 时 CWD 在子目录，会生成 docs/spike/data/）
+/docs/spike/data/
 
 # ---- 前端 ----
 node_modules/
