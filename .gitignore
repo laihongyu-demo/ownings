@@ -10,8 +10,13 @@
 # ---- 构建产物 ----
 /ownings
 /ownings.exe
+/*.exe
 /dist/
 *.test
+
+# ---- M0 spike 构建产物（源码入库，二进制不入库）----
+/docs/spike/*.exe
+/docs/spike/spike-embed-linux
 
 # ---- 前端 ----
 node_modules/

@@ -90,7 +90,7 @@ GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o ownings ./server/cmd/ownings
 cd web && npm ci && npm run build
 
 # 格式化 / 静态检查 / 测试
-gofmt -l .          # 必须零输出
+gofmt -l $(git ls-files '*.go')   # 必须零输出
 go vet ./...
 go test ./...
 
@@ -101,7 +101,7 @@ go run ./server/cmd/ownings migrate down
 
 ## 5. 代码风格
 
-- **`gofmt` 强制**：提交前 `gofmt -l .` 必须零输出。
+- **`gofmt` 强制**：提交前 `gofmt -l $(git ls-files '*.go')` 必须零输出。不要用 `gofmt -l .`——模块缓存在仓库内 `.devcache/`，`gofmt` 会递归进去把第三方源码列出来，产生假失败。
 - **标准库优先**：能用标准库解决的不引入第三方；确实需要 → 走第 6 节白名单。
 - **显式错误处理**：不 `panic`（启动期配置错误除外）、不吞 `err`；包装用 `fmt.Errorf("...: %w", err)`，保留错误链。
 - **禁止过度抽象**：不为单一实现写接口，不做预留式分层，不为了"将来可能"提前铺框架。第二个实现者出现时再抽。
@@ -136,12 +136,14 @@ go run ./server/cmd/ownings migrate down
 ## 8. CI 四件套（合并门槛，缺一不可）
 
 ```bash
-gofmt -l .                       # 零输出
+gofmt -l $(git ls-files '*.go')  # 零输出
 go vet ./...
 go test ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
 GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 go build ./...
 ```
+
+`gofmt` 只检查 git 跟踪的文件，不使用 `gofmt -l .`（原因见第 5 节）。
 
 agent 提交前自跑并贴出 CI 输出；**未全绿不提交**（WIP 分支除外）。schema 变更必须附迁移脚本（前进 + 回滚），并在 PR/提交说明里写清。
 
@@ -171,7 +173,7 @@ agent 提交前自跑并贴出 CI 输出；**未全绿不提交**（WIP 分支�
 |---|---|
 | Go | `C:\Alkaid\Tool\go`（go1.27.5 windows/amd64），已加入用户 PATH |
 | `GOPROXY` | `https://goproxy.cn,direct`（`proxy.golang.org` 在本机不可达） |
-| `GOPATH` / `GOCACHE` | 指向仓库内 `.devcache/`（沙箱只允许写工作区，且 `.` 前缀让 Go 工具链忽略该目录） |
+| `GOPATH` / `GOCACHE` | 指向仓库内 `.devcache/`（沙箱只允许写工作区）。Go 的包匹配 `./...` 会忽略 `.` 开头的目录，但 **`gofmt` 不会**，所以格式化检查必须按 git 跟踪文件来 |
 | `GOTOOLCHAIN` | `local`（不自动下载新工具链） |
 | 网络 | `go get` / `npm` 正常；`git push`、`curl` 在受限沙箱下 TLS 不通，推送需提权执行 |
 | 本地测试样本 | 仓库根目录的账单样本目录，已在 `.gitignore` 中，用后可删 |

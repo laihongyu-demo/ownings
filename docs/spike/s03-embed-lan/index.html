@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>spike ③ · 拍照上传</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 18px 60px;
+    font: 16px/1.6 -apple-system, "Segoe UI", "PingFang SC", sans-serif;
+    max-width: 560px; margin-inline: auto;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 22px; opacity: .72; font-size: 14px; }
+  label.btn {
+    display: block; padding: 18px; border-radius: 14px;
+    background: #0a84ff; color: #fff; text-align: center;
+    font-size: 18px; font-weight: 600;
+  }
+  input[type=file] { display: none; }
+  button {
+    margin-top: 14px; width: 100%; padding: 15px; border: 0;
+    border-radius: 14px; font-size: 17px; font-weight: 600;
+    background: #30d158; color: #fff;
+  }
+  button:disabled { background: #8e8e93; }
+  #preview { margin-top: 18px; display: none; }
+  #preview img { width: 100%; border-radius: 12px; display: block; }
+  #meta { margin-top: 8px; font-size: 13px; opacity: .7; word-break: break-all; }
+  pre {
+    margin-top: 18px; padding: 12px; border-radius: 10px;
+    background: rgba(128,128,128,.14); font-size: 12px;
+    white-space: pre-wrap; word-break: break-all;
+  }
+</style>
+</head>
+<body>
+  <h1>spike ③ · 拍照上传</h1>
+  <p class="lead">验证 iOS Safari 在局域网 HTTP 下能否调用摄像头并完成上传。</p>
+
+  <label class="btn" for="photo">① 拍照 / 选图</label>
+  <input id="photo" type="file" accept="image/*" capture="environment">
+
+  <div id="preview"><img id="shot" alt="预览"><div id="meta"></div></div>
+
+  <button id="send" disabled>② 上传</button>
+
+  <pre id="log">等待操作…</pre>
+
+<script>
+const input = document.getElementById('photo');
+const shot = document.getElementById('shot');
+const meta = document.getElementById('meta');
+const send = document.getElementById('send');
+const log = document.getElementById('log');
+let picked = null;
+
+function say(msg) { log.textContent = msg; }
+
+input.addEventListener('change', () => {
+  const f = input.files && input.files[0];
+  if (!f) { say('没有取到文件'); return; }
+  picked = f;
+  shot.src = URL.createObjectURL(f);
+  document.getElementById('preview').style.display = 'block';
+  meta.textContent = `${f.name} · ${(f.size / 1024).toFixed(0)} KB · ${f.type || '无 MIME'}`;
+  send.disabled = false;
+  say('已选择照片，可以上传');
+});
+
+send.addEventListener('click', async () => {
+  if (!picked) return;
+  send.disabled = true;
+  say('上传中…');
+  const fd = new FormData();
+  fd.append('photo', picked, picked.name || 'photo.jpg');
+  try {
+    const res = await fetch('/upload', { method: 'POST', body: fd });
+    const json = await res.json();
+    say(`HTTP ${res.status}\n` + JSON.stringify(json, null, 2));
+    if (json.ok) say(`✅ 上传成功\n文件名: ${json.file_name}\n大小: ${json.bytes} 字节\n服务端识别: ${json.mime}`);
+  } catch (err) {
+    say('❌ 上传失败: ' + err);
+  } finally {
+    send.disabled = false;
+  }
+});
+
+say(`UA: ${navigator.userAgent}\n协议: ${location.protocol}//${location.host}\n等待拍照…`);
+</script>
+</body>
+</html>
