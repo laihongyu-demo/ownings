@@ -1,4 +1,4 @@
-# ---- 运行时数据（单一数据目录：数据库 + 照片 + 导出件）----
+﻿# ---- 运行时数据（单一数据目录：数据库 + 照片 + 导出件）----
 /data/
 
 # ---- 本地开发缓存（Go 构建/模块缓存、沙箱内使用）----
@@ -10,12 +10,23 @@
 # ---- 构建产物 ----
 /ownings
 /ownings.exe
+/*.exe
+/*.exe~
 /dist/
 *.test
 
+# ---- M0 spike 构建产物（源码入库，二进制不入库）----
+/docs/spike/*.exe
+/*.exe~
+/docs/spike/spike-embed-linux
+# spike 运行时落盘的上传文件（双击 exe 时 CWD 在子目录，会生成 docs/spike/data/）
+/docs/spike/data/
+
 # ---- 前端 ----
 node_modules/
-web/dist/
+# web/dist 是**有意提交**的构建产物：Go 的 go:embed 在编译期需要它存在，
+# 这样 `go build` 不依赖 Node 工具链，CI 四件套也不用先装 npm。
+# 修改前端后需重新 `npm run build` 并一起提交。
 
 # ---- 编辑器 / 操作系统 ----
 .vscode/

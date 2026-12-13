@@ -1,0 +1,155 @@
+// 极简 API 客户端。
+//
+// 约定：后端所有金额字段以 _cents 结尾、单位是「分」；
+// 本文件统一在展示层转成元，避免每个组件各写一遍除法。
+// 后端错误统一返回 { error: "..." }，这里抛出带该文案的 Error。
+
+const BASE = ''
+
+// 401 的处理由上层注册（见 auth.js），避免这里反向 import 造成循环依赖。
+let unauthorizedHandler = null
+export function setUnauthorizedHandler(fn) {
+  unauthorizedHandler = fn
+}
+
+async function request(path, options = {}) {
+  const res = await fetch(BASE + path, {
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...(options.headers || {}) },
+    ...options,
+  })
+
+  if (res.status === 204) return null
+
+  const text = await res.text()
+  let body = null
+  if (text) {
+    try {
+      body = JSON.parse(text)
+    } catch {
+      body = { error: text }
+    }
+  }
+
+  if (!res.ok) {
+    // 令牌被吊销或过期时，任何一次请求都应立刻让界面回到「未配对」状态
+    if (res.status === 401 && unauthorizedHandler) unauthorizedHandler()
+    const msg = (body && body.error) || `请求失败（HTTP ${res.status}）`
+    throw new Error(msg)
+  }
+  return body
+}
+
+export const api = {
+  // 账户
+  listAccounts: () => request('/api/accounts'),
+  createAccount: (payload) => request('/api/accounts', { method: 'POST', body: JSON.stringify(payload) }),
+  balanceAsOf: (id, asOf) =>
+    request(`/api/accounts/${id}/balance${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`),
+  deactivate: (id) => request(`/api/accounts/${id}/deactivate`, { method: 'POST' }),
+  activate: (id) => request(`/api/accounts/${id}/activate`, { method: 'POST' }),
+  reconcile: (id, payload) =>
+    request(`/api/accounts/${id}/reconcile`, { method: 'POST', body: JSON.stringify(payload) }),
+
+  // 流水
+  listTransactions: (params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') q.set(k, v)
+    })
+    const qs = q.toString()
+    return request(`/api/transactions${qs ? `?${qs}` : ''}`)
+  },
+  createTransaction: (payload) =>
+    request('/api/transactions', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
+
+  // 统计
+  stats: (params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') q.set(k, v)
+    })
+    const qs = q.toString()
+    return request(`/api/stats${qs ? `?${qs}` : ''}`)
+  },
+
+  // 分类
+  listCategories: () => request('/api/categories'),
+  createCategory: (payload) =>
+    request('/api/categories', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteCategory: (id) => request(`/api/categories/${id}`, { method: 'DELETE' }),
+  listRules: () => request('/api/rules'),
+  createRule: (payload) => request('/api/rules', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteRule: (id) => request(`/api/rules/${id}`, { method: 'DELETE' }),
+  applyRules: () => request('/api/classify/apply', { method: 'POST' }),
+
+  // 导入
+  listImportFiles: () => request('/api/import/files'),
+  undoImport: (id) => request(`/api/import/files/${id}/revoke`, { method: 'POST' }),
+
+  // 回收站
+  listTrash: () => request('/api/trash'),
+  restoreTransaction: (id) => request(`/api/trash/${id}/restore`, { method: 'POST' }),
+
+  // 配对与设备
+  authState: () => request('/api/auth/state'),
+  createPairing: () => request('/api/pairing/session', { method: 'POST' }),
+  claimPairing: (payload) =>
+    request('/api/pairing/claim', { method: 'POST', body: JSON.stringify(payload) }),
+  listDevices: () => request('/api/devices'),
+  revokeDevice: (id) => request(`/api/devices/${id}`, { method: 'DELETE' }),
+  revokeAllDevices: () => request('/api/devices', { method: 'DELETE' }),
+}
+
+// 分 → 元，两位小数
+export function yuan(cents) {
+  if (cents === null || cents === undefined) return '—'
+  const sign = cents < 0 ? '-' : ''
+  const v = Math.abs(cents)
+  return `${sign}${(v / 100).toFixed(2)}`
+}
+
+export const ACCOUNT_TYPES = [
+  { value: 'cash', label: '现金' },
+  { value: 'debit', label: '储蓄卡' },
+  { value: 'credit_card', label: '信用卡' },
+  { value: 'alipay', label: '支付宝' },
+  { value: 'wechat', label: '微信' },
+  { value: 'investment', label: '投资' },
+]
+
+export function accountTypeLabel(v) {
+  return ACCOUNT_TYPES.find((t) => t.value === v)?.label ?? v
+}
+
+// ---------- 时间处理 ----------
+//
+// 后端所有时间都是 RFC3339 的 UTC 字符串（带 Z）。界面必须转成本地时区显示，
+// 直接对字符串 slice 会显示 UTC，东八区就差 8 小时。
+//
+// 另一个坑：`new Date(...).toISOString().slice(0,10)` 会把本地日期转成 UTC 再截取，
+// 本地 12-01 00:00 会变成 11-30T16:00Z —— 得到的日期比实际早一天。
+// 所以「今天」「本月」这类本地日期一律用 toLocalDate 计算，不经过 toISOString。
+
+const pad = (n) => String(n).padStart(2, '0')
+
+// toLocalDate 把 Date 格式成本地时区的 YYYY-MM-DD。
+export function toLocalDate(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// fmtDate 把后端的时间字符串格式成本地日期。
+export function fmtDate(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
+  return toLocalDate(d)
+}
+
+// fmtDateTime 把后端的时间字符串格式成本地「YYYY-MM-DD HH:mm」。
+export function fmtDateTime(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ')
+  return `${toLocalDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}

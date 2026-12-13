@@ -1,0 +1,286 @@
+package store_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/laihongyu-demo/ownings/server/internal/store"
+)
+
+var day = time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+
+func TestCreateTransaction_Success(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountDebit, 10000)
+
+	tx, err := s.CreateTransaction(store.CreateTransactionInput{
+		AccountID:   acc.ID,
+		Amount:      2350,
+		Direction:   store.DirExpense,
+		OccurDate:   day,
+		Merchant:    "便利店",
+		Memo:        "午饭",
+		IsRecurring: true,
+	})
+	if err != nil {
+		t.Fatalf("记账失败: %v", err)
+	}
+	if tx.Amount != 2350 || tx.Direction != store.DirExpense {
+		t.Errorf("字段不符: %+v", tx)
+	}
+	if tx.Source != "manual" {
+		t.Errorf("source 应为 manual，实际 %q", tx.Source)
+	}
+	if !tx.IsRecurring {
+		t.Error("is_recurring 未写入")
+	}
+	if tx.IsTransfer() {
+		t.Error("普通交易不应被标记为转账")
+	}
+}
+
+func TestCreateTransaction_AmountMustBePositive(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+
+	for _, amount := range []int64{0, -100} {
+		_, err := s.CreateTransaction(store.CreateTransactionInput{
+			AccountID: acc.ID, Amount: amount, Direction: store.DirExpense, OccurDate: day,
+		})
+		if !errors.Is(err, store.ErrInvalid) {
+			t.Errorf("金额 %d 应被拒绝，实际 %v", amount, err)
+		}
+	}
+}
+
+func TestCreateTransaction_InvalidDirection(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+
+	_, err := s.CreateTransaction(store.CreateTransactionInput{
+		AccountID: acc.ID, Amount: 100, Direction: "transfer", OccurDate: day,
+	})
+	if !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("非法方向应被拒绝，实际 %v", err)
+	}
+}
+
+func TestCreateTransaction_RejectsInactiveAccount(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+	if err := s.SetActive(acc.ID, false); err != nil {
+		t.Fatalf("停用失败: %v", err)
+	}
+
+	_, err := s.CreateTransaction(store.CreateTransactionInput{
+		AccountID: acc.ID, Amount: 100, Direction: store.DirExpense, OccurDate: day,
+	})
+	if !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("停用账户应拒绝记账，实际 %v", err)
+	}
+}
+
+func TestCreateTransaction_UnknownAccount(t *testing.T) {
+	_, s := setup(t)
+	_, err := s.CreateTransaction(store.CreateTransactionInput{
+		AccountID: 999, Amount: 100, Direction: store.DirExpense, OccurDate: day,
+	})
+	if !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("不存在的账户应被拒绝，实际 %v", err)
+	}
+}
+
+func TestCreateTransfer_CreatesPair(t *testing.T) {
+	d, s := setup(t)
+	from := mustCreateAccount(t, s, store.AccountDebit, 100000)
+	to := mustCreateAccount(t, s, store.AccountWechat, 0)
+
+	// 需要一个 ID 不同的第二个账户：必须重建，因为 mustCreateAccount 名称相同但允许
+	f, tt, err := s.CreateTransfer(store.TransferInput{
+		FromAccountID: from.ID,
+		ToAccountID:   to.ID,
+		Amount:        30000,
+		OccurDate:     day,
+		Memo:          "充值零钱",
+	})
+	if err != nil {
+		t.Fatalf("转账失败: %v", err)
+	}
+
+	if f.Direction != store.DirExpense {
+		t.Errorf("转出方向应为 expense，实际 %s", f.Direction)
+	}
+	if tt.Direction != store.DirIncome {
+		t.Errorf("转入方向应为 income，实际 %s", tt.Direction)
+	}
+	if f.TransferPairID == nil || *f.TransferPairID != tt.ID {
+		t.Errorf("转出的 transfer_pair_id 应指向转入记录")
+	}
+	if tt.TransferPairID == nil || *tt.TransferPairID != f.ID {
+		t.Errorf("转入的 transfer_pair_id 应指向转出记录")
+	}
+	if !f.IsTransfer() || !tt.IsTransfer() {
+		t.Error("两条记录都应为转账")
+	}
+
+	// 余额：转出账户减少，转入账户增加
+	gotFrom, err := s.CurrentBalance(from.ID)
+	if err != nil {
+		t.Fatalf("计算余额失败: %v", err)
+	}
+	if gotFrom != 70000 {
+		t.Errorf("转出账户余额 = %d，期望 70000", gotFrom)
+	}
+	gotTo, _ := s.CurrentBalance(to.ID)
+	if gotTo != 30000 {
+		t.Errorf("转入账户余额 = %d，期望 30000", gotTo)
+	}
+
+	// 两条记录都应能在列表中查到
+	list, err := s.ListTransactions(store.TransactionFilter{})
+	if err != nil {
+		t.Fatalf("查询流水失败: %v", err)
+	}
+	if len(list) != 2 {
+		t.Errorf("期望 2 条流水，实际 %d", len(list))
+	}
+	_ = d
+}
+
+func TestCreateTransfer_RejectsSameAccount(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountDebit, 10000)
+
+	_, _, err := s.CreateTransfer(store.TransferInput{
+		FromAccountID: acc.ID, ToAccountID: acc.ID, Amount: 100, OccurDate: day,
+	})
+	if !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("同账户转账应被拒绝，实际 %v", err)
+	}
+}
+
+func TestCreateTransfer_RejectsInactiveOrUnknown(t *testing.T) {
+	_, s := setup(t)
+	a := mustCreateAccount(t, s, store.AccountDebit, 10000)
+	b := mustCreateAccount(t, s, store.AccountWechat, 0)
+	if err := s.SetActive(b.ID, false); err != nil {
+		t.Fatalf("停用失败: %v", err)
+	}
+
+	if _, _, err := s.CreateTransfer(store.TransferInput{
+		FromAccountID: a.ID, ToAccountID: b.ID, Amount: 100, OccurDate: day,
+	}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("含停用账户的转账应被拒绝，实际 %v", err)
+	}
+
+	if _, _, err := s.CreateTransfer(store.TransferInput{
+		FromAccountID: a.ID, ToAccountID: 999, Amount: 100, OccurDate: day,
+	}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("含不存在账户的转账应被拒绝，实际 %v", err)
+	}
+}
+
+func TestCreateTransfer_NonPositiveAmount(t *testing.T) {
+	_, s := setup(t)
+	a := mustCreateAccount(t, s, store.AccountDebit, 10000)
+	b := mustCreateAccount(t, s, store.AccountWechat, 0)
+
+	if _, _, err := s.CreateTransfer(store.TransferInput{
+		FromAccountID: a.ID, ToAccountID: b.ID, Amount: 0, OccurDate: day,
+	}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("零金额转账应被拒绝，实际 %v", err)
+	}
+}
+
+func TestListTransactions_FiltersAndOrder(t *testing.T) {
+	_, s := setup(t)
+	a := mustCreateAccount(t, s, store.AccountDebit, 0)
+	b := mustCreateAccount(t, s, store.AccountCash, 0)
+
+	mk := func(acc int64, d time.Time, amount int64) {
+		if _, err := s.CreateTransaction(store.CreateTransactionInput{
+			AccountID: acc, Amount: amount, Direction: store.DirExpense, OccurDate: d,
+		}); err != nil {
+			t.Fatalf("记账失败: %v", err)
+		}
+	}
+	mk(a.ID, time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC), 100)
+	mk(a.ID, time.Date(2026, 10, 3, 8, 0, 0, 0, time.UTC), 200)
+	mk(b.ID, time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC), 300)
+
+	// 按账户过滤
+	filter := store.TransactionFilter{AccountID: &a.ID}
+	list, err := s.ListTransactions(filter)
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("账户 a 应有 2 条，实际 %d", len(list))
+	}
+	// 倒序：10-03 在前
+	if !list[0].OccurDate.After(list[1].OccurDate) {
+		t.Error("应按发生时间倒序")
+	}
+
+	// 按日期区间过滤
+	from := time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 10, 3, 0, 0, 0, 0, time.UTC)
+	list2, err := s.ListTransactions(store.TransactionFilter{From: &from, To: &to})
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if len(list2) != 1 {
+		t.Errorf("10-02 应有 1 条，实际 %d", len(list2))
+	}
+}
+
+func TestTemplates_CRUD(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+
+	tpl, err := s.CreateTemplate(store.CreateTemplateInput{
+		Name: "房租", Amount: 250000, Direction: store.DirExpense, AccountID: &acc.ID, Memo: "每月",
+	})
+	if err != nil {
+		t.Fatalf("新建模板失败: %v", err)
+	}
+	if tpl.Name != "房租" || tpl.Amount != 250000 {
+		t.Errorf("模板字段不符: %+v", tpl)
+	}
+
+	list, err := s.ListTemplates()
+	if err != nil {
+		t.Fatalf("列出模板失败: %v", err)
+	}
+	if len(list) != 1 {
+		t.Errorf("期望 1 个模板，实际 %d", len(list))
+	}
+
+	if err := s.DeleteTemplate(tpl.ID); err != nil {
+		t.Fatalf("删除模板失败: %v", err)
+	}
+	if err := s.DeleteTemplate(tpl.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("重复删除应返回 ErrNotFound，实际 %v", err)
+	}
+}
+
+func TestTemplates_RejectNeutralAndNegative(t *testing.T) {
+	_, s := setup(t)
+
+	if _, err := s.CreateTemplate(store.CreateTemplateInput{
+		Name: "x", Direction: store.DirNeutral,
+	}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("模板不允许 neutral 方向，实际 %v", err)
+	}
+	if _, err := s.CreateTemplate(store.CreateTemplateInput{
+		Name: "x", Direction: store.DirExpense, Amount: -1,
+	}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("模板金额不能为负，实际 %v", err)
+	}
+	if _, err := s.CreateTemplate(store.CreateTemplateInput{
+		Name: "  ", Direction: store.DirExpense,
+	}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("模板名不能为空，实际 %v", err)
+	}
+}

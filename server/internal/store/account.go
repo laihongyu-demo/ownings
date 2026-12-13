@@ -1,0 +1,292 @@
+// Package store 提供数据访问层。SQL 只出现在本包内，上层不直接拼 SQL。
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// ErrNotFound 表示记录不存在。
+var ErrNotFound = errors.New("记录不存在")
+
+// ErrInvalid 表示入参不合法。
+var ErrInvalid = errors.New("参数不合法")
+
+// AccountType 是账户类型枚举（需求 7.1.1）。
+type AccountType string
+
+const (
+	AccountCash       AccountType = "cash"
+	AccountDebit      AccountType = "debit"
+	AccountCreditCard AccountType = "credit_card"
+	AccountAlipay     AccountType = "alipay"
+	AccountWechat     AccountType = "wechat"
+	AccountInvestment AccountType = "investment"
+)
+
+var validAccountTypes = map[AccountType]bool{
+	AccountCash:       true,
+	AccountDebit:      true,
+	AccountCreditCard: true,
+	AccountAlipay:     true,
+	AccountWechat:     true,
+	AccountInvestment: true,
+}
+
+// AllowsNegative 判断该类型是否允许负余额。
+// 信用卡天然为负（欠款）；其余类型为负通常意味着漏记期初，界面应提示。
+func (t AccountType) AllowsNegative() bool { return t == AccountCreditCard }
+
+// Account 是账户实体。
+type Account struct {
+	ID             int64
+	OwnerID        int64
+	Name           string
+	Type           AccountType
+	Currency       string
+	OpeningBalance int64 // 分
+	OpeningDate    time.Time
+	IsActive       bool
+	CreatedAt      time.Time
+}
+
+// Store 是数据访问入口。
+type Store struct {
+	db *sql.DB
+}
+
+// New 构造 Store。
+func New(db *sql.DB) *Store { return &Store{db: db} }
+
+// timeLayout 是所有时间字段的统一格式（见 ADR-0005）。
+const timeLayout = time.RFC3339
+
+// CreateAccountInput 是新建账户的入参。
+type CreateAccountInput struct {
+	Name           string
+	Type           AccountType
+	OpeningBalance int64
+	OpeningDate    time.Time
+}
+
+// CreateAccount 新建账户。
+func (s *Store) CreateAccount(in CreateAccountInput) (*Account, error) {
+	name := strings.TrimSpace(in.Name)
+	if name == "" {
+		return nil, fmt.Errorf("%w: 账户名称不能为空", ErrInvalid)
+	}
+	if !validAccountTypes[in.Type] {
+		return nil, fmt.Errorf("%w: 未知账户类型 %q", ErrInvalid, in.Type)
+	}
+	if in.OpeningDate.IsZero() {
+		return nil, fmt.Errorf("%w: 期初日期不能为空", ErrInvalid)
+	}
+
+	now := time.Now().UTC()
+	res, err := s.db.Exec(
+		`INSERT INTO account (owner_id, name, type, currency, opening_balance, opening_date, is_active, created_at)
+		 VALUES (1, ?, ?, 'CNY', ?, ?, 1, ?)`,
+		name, string(in.Type), in.OpeningBalance, in.OpeningDate.UTC().Format(timeLayout), now.Format(timeLayout),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("新建账户失败: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetAccount(id)
+}
+
+// GetAccount 按 ID 取账户。
+func (s *Store) GetAccount(id int64) (*Account, error) {
+	row := s.db.QueryRow(
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, is_active, created_at
+		   FROM account WHERE id = ?`, id)
+	a, err := scanAccount(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return a, err
+}
+
+// ListAccounts 返回全部账户，含停用账户。
+func (s *Store) ListAccounts() ([]Account, error) {
+	rows, err := s.db.Query(
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, is_active, created_at
+		   FROM account ORDER BY is_active DESC, id`)
+	if err != nil {
+		return nil, fmt.Errorf("查询账户失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []Account
+	for rows.Next() {
+		a, err := scanAccount(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *a)
+	}
+	return out, rows.Err()
+}
+
+// UpdateOpeningInput 是修改期初的入参。修改必须留痕（需求 7.1.1）。
+type UpdateOpeningInput struct {
+	AccountID  int64
+	NewBalance int64
+	Reason     string
+}
+
+// UpdateOpeningBalance 修改期初余额，并在同一事务写入 balance_adjust_log。
+func (s *Store) UpdateOpeningBalance(in UpdateOpeningInput) (*Account, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var old int64
+	if err := tx.QueryRow(`SELECT opening_balance FROM account WHERE id = ?`, in.AccountID).Scan(&old); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	now := time.Now().UTC().Format(timeLayout)
+
+	if _, err := tx.Exec(`UPDATE account SET opening_balance = ? WHERE id = ?`, in.NewBalance, in.AccountID); err != nil {
+		return nil, fmt.Errorf("更新期初失败: %w", err)
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO balance_adjust_log (owner_id, account_id, old_value, new_value, reason, adjusted_at)
+		 VALUES (1, ?, ?, ?, ?, ?)`,
+		in.AccountID, old, in.NewBalance, strings.TrimSpace(in.Reason), now,
+	); err != nil {
+		return nil, fmt.Errorf("写期初修正留痕失败: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetAccount(in.AccountID)
+}
+
+// SetActive 启用或停用账户（需求 7.1.1）。
+func (s *Store) SetActive(id int64, active bool) error {
+	flag := 0
+	if active {
+		flag = 1
+	}
+	res, err := s.db.Exec(`UPDATE account SET is_active = ? WHERE id = ?`, flag, id)
+	if err != nil {
+		return fmt.Errorf("更新账户状态失败: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// AdjustLogEntry 是一条期初修正留痕。
+type AdjustLogEntry struct {
+	ID         int64
+	AccountID  int64
+	OldValue   int64
+	NewValue   int64
+	Reason     string
+	AdjustedAt time.Time
+}
+
+// ListAdjustLogs 返回某账户的修正留痕，最新的在前。
+func (s *Store) ListAdjustLogs(accountID int64) ([]AdjustLogEntry, error) {
+	rows, err := s.db.Query(
+		`SELECT id, account_id, old_value, new_value, reason, adjusted_at
+		   FROM balance_adjust_log WHERE account_id = ? ORDER BY id DESC`, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []AdjustLogEntry
+	for rows.Next() {
+		var e AdjustLogEntry
+		var at string
+		if err := rows.Scan(&e.ID, &e.AccountID, &e.OldValue, &e.NewValue, &e.Reason, &at); err != nil {
+			return nil, err
+		}
+		e.AdjustedAt, _ = time.Parse(timeLayout, at)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// BalanceAsOf 计算账户在指定时点的余额（需求 9.1）。
+//
+//	余额 = 期初 + Σ收入 − Σ支出
+//
+// 计入规则（ADR-0005 / M1 设计稿 04 第 4 节）：
+//   - neutral 不计入（其账户归属留待导入任务包用转账成对解决）
+//   - 软删除不计入
+//   - duplicate_of 非空的仍然计入：去重只影响收支统计，不影响资金流动
+func (s *Store) BalanceAsOf(accountID int64, asOf time.Time) (int64, error) {
+	var opening int64
+	if err := s.db.QueryRow(`SELECT opening_balance FROM account WHERE id = ?`, accountID).Scan(&opening); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		return 0, err
+	}
+
+	var delta sql.NullInt64
+	err := s.db.QueryRow(
+		`SELECT SUM(CASE direction
+		              WHEN 'income'  THEN  amount
+		              WHEN 'expense' THEN -amount
+		              ELSE 0
+		            END)
+		   FROM "transaction"
+		  WHERE account_id = ?
+		    AND deleted_at IS NULL
+		    AND occur_date <= ?`,
+		accountID, asOf.UTC().Format(timeLayout),
+	).Scan(&delta)
+	if err != nil {
+		return 0, fmt.Errorf("计算余额失败: %w", err)
+	}
+	return opening + delta.Int64, nil
+}
+
+// CurrentBalance 是 BalanceAsOf 在「现在」的特化。
+func (s *Store) CurrentBalance(accountID int64) (int64, error) {
+	return s.BalanceAsOf(accountID, time.Now().UTC())
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanAccount(r rowScanner) (*Account, error) {
+	var (
+		a           Account
+		typ         string
+		openingDate string
+		isActive    int
+		createdAt   string
+	)
+	if err := r.Scan(&a.ID, &a.OwnerID, &a.Name, &typ, &a.Currency,
+		&a.OpeningBalance, &openingDate, &isActive, &createdAt); err != nil {
+		return nil, err
+	}
+	a.Type = AccountType(typ)
+	a.IsActive = isActive == 1
+	a.OpeningDate, _ = time.Parse(timeLayout, openingDate)
+	a.CreatedAt, _ = time.Parse(timeLayout, createdAt)
+	return &a, nil
+}

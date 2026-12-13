@@ -1,0 +1,81 @@
+name: 任务包
+description: 提交一个里程碑任务包（粒度 ≤ 一个 7.x 小节，见需求文档 12.4）
+title: "[任务包] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **提交前请确认**
+        - 任务包粒度 ≤ 一个 `7.x` 小节；agent 不得自行扩展任务包。
+        - 完成定义（DoD）= 所属里程碑的验收要点原文，不要自创标准。
+        - 体验类验收（iPhone 打卡、拍照上传等）必须由所有者实测通过。
+
+  - type: input
+    id: req_ref
+    attributes:
+      label: 需求依据
+      description: 需求文档中的章节号或决策编号；多个用逗号分隔
+      placeholder: 例如 7.1.3, D34, 9.4
+    validations:
+      required: true
+
+  - type: dropdown
+    id: milestone
+    attributes:
+      label: 所属里程碑
+      description: 与仓库 Milestone 保持一致
+      options:
+        - M0 技术验证
+        - M1 记账闭环
+        - M2 物品闭环
+        - M3 盘点与个性化
+        - M4 预算成本安全
+        - M5 增强
+        - PDF 小版本（条件）
+        - M6+ 远期
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: impact
+    attributes:
+      label: 影响面
+      description: 勾选本任务会动到的部分
+      options:
+        - label: 后端 Go
+        - label: 前端 Vue
+        - label: 数据库迁移（须附前进 + 回滚脚本）
+        - label: CI / 构建 / 部署
+        - label: 文档
+
+  - type: textarea
+    id: dod
+    attributes:
+      label: 完成定义 DoD
+      description: 抄写所属里程碑的验收要点，或写明本任务的可判据
+      placeholder: |
+        例：新适配器 = 新增模块 + 注册，不改核心流程；样本回放测试通过。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: verify
+    attributes:
+      label: 验收方式
+      description: 决定这个任务能不能由 agent 自行判定完成
+      options:
+        - CI 可判（四件套 + 单测）
+        - 需所有者实测（体验类）
+        - 两者都有
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 备注 / 风险
+      description: 已知的坑、依赖前置、需要所有者裁决的疑点
+      placeholder: |
+        例：支付宝 CSV 为 GB18030 编码，且前 4 行为导言、行尾有多余逗号。
+    validations:
+      required: false
