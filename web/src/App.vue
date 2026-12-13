@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
 import { authorized, authChecked, refreshAuth } from './auth.js'
@@ -17,6 +17,7 @@ const nav = [
   { to: '/transactions', label: '流水' },
   { to: '/import', label: '导入' },
   { to: '/stats', label: '统计' },
+  { to: '/categories', label: '分类' },
   { to: '/settings', label: '设置' },
 ]
 </script>

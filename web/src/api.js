@@ -75,7 +75,12 @@ export const api = {
 
   // 分类
   listCategories: () => request('/api/categories'),
+  createCategory: (payload) =>
+    request('/api/categories', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteCategory: (id) => request(`/api/categories/${id}`, { method: 'DELETE' }),
   listRules: () => request('/api/rules'),
+  createRule: (payload) => request('/api/rules', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteRule: (id) => request(`/api/rules/${id}`, { method: 'DELETE' }),
   applyRules: () => request('/api/classify/apply', { method: 'POST' }),
 
   // 导入

@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, yuan, fmtDate, fmtDateTime } from '../api.js'
@@ -10,6 +10,9 @@ const chosen = ref(null)
 const preview = ref(null)
 const targetAccount = ref('')
 const busy = ref(false)
+// initialLoading 区分「首次加载中」与「确实没有账户」：
+// accounts 初始是空数组，若直接用它判断空状态，首帧会闪一下「还没有账户」。
+const initialLoading = ref(true)
 const error = ref('')
 const message = ref('')
 
@@ -29,6 +32,8 @@ async function load() {
     }
   } catch (e) {
     error.value = e.message
+  } finally {
+    initialLoading.value = false
   }
 }
 
@@ -100,7 +105,7 @@ onMounted(load)
 
     <!-- 没有账户时，导入是走不下去的：必须明确指路，而不是让下拉框空着 -->
     <p
-      v-if="!busy && accounts.length === 0"
+      v-if="!initialLoading && accounts.length === 0"
       class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800"
     >
       还没有账户。账单必须归到某个账户下，先去创建一个：
