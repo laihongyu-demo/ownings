@@ -34,7 +34,10 @@ func (a *API) Routes() http.Handler {
 		r.Post("/{id}/deactivate", a.deactivate)
 		r.Post("/{id}/activate", a.activate)
 		r.Patch("/{id}/opening", a.updateOpening)
+		r.Post("/{id}/reconcile", a.reconcile)
 	})
+	r.Get("/api/reconciliations", a.listReconciliations)
+	r.Post("/api/reconciliations/{id}/adjust", a.adjustReconcile)
 	r.Route("/api/transactions", func(r chi.Router) {
 		r.Get("/", a.listTransactions)
 		r.Post("/", a.createTransaction)
@@ -256,6 +259,11 @@ func parseDate(s string) (time.Time, error) {
 
 func idParam(r *http.Request) (int64, error) {
 	raw := chi.URLParam(r, "id")
+	return parseID(raw)
+}
+
+// parseID 解析路径或查询参数里的正整数 ID。
+func parseID(raw string) (int64, error) {
 	id, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || id <= 0 {
 		return 0, errors.New("id 非法")
