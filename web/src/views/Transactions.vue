@@ -11,6 +11,9 @@ const error = ref('')
 const saving = ref(false)
 const filterAccount = ref('')
 const filterCategory = ref('')
+// 正在行内编辑的交易 id（null 表示没有）
+const editingId = ref(null)
+const editForm = ref({ display_name: '', memo: '', category_id: '' })
 
 const form = ref({
   account_id: '',
@@ -113,28 +116,47 @@ async function remove(tx) {
   }
 }
 
-// 手工补分类：可选「记住规则」，下次同类商户自动归类
-async function assignCategory(tx, categoryId) {
-  if (!categoryId) return
-  const remember = tx.merchant
-    ? confirm(`记住规则：以后「${tx.merchant}」自动归到这个分类？`)
-    : false
+const accountName = (id) => accounts.value.find((a) => a.id === id)?.name ?? `#${id}`
+
+// 主标题优先级：用户自定义名称 > 平台原始商品名 > 商户 > 备注
+function headline(t) {
+  return t.display_name || t.raw_description || t.merchant || t.memo || '（无描述）'
+}
+
+function startEdit(t) {
+  editingId.value = t.id
+  editForm.value = {
+    display_name: t.display_name || '',
+    memo: t.memo || '',
+    category_id: t.category_id ? String(t.category_id) : '',
+  }
+}
+
+// 保存行内编辑：名称、分类、备注。归类改错了随时能再改。
+async function saveEdit(t) {
+  const f = editForm.value
+  const remember =
+    f.category_id && !t.category_id && t.merchant
+      ? confirm(`记住规则：以后「${t.merchant}」自动归到这个分类？`)
+      : false
   try {
-    await api.setTransactionCategory(tx.id, {
-      category_id: Number(categoryId),
-      remember_keyword: remember ? tx.merchant : '',
+    await api.updateTransaction(t.id, {
+      display_name: f.display_name,
+      memo: f.memo,
+      category_id: f.category_id ? Number(f.category_id) : null,
+      clear_category: !f.category_id,
     })
+    if (remember) {
+      await api.setTransactionCategory(t.id, {
+        category_id: Number(f.category_id),
+        remember_keyword: t.merchant,
+      })
+    }
+    editingId.value = null
     await load()
   } catch (e) {
     error.value = e.message
   }
-}
-
-const accountName = (id) => accounts.value.find((a) => a.id === id)?.name ?? `#${id}`
-
-// 主标题优先用平台原始商品名（信息量最大），其次商户，再其次备注
-function headline(t) {
-  return t.raw_description || t.merchant || t.memo || '（无描述）'
 }
 
 onMounted(load)
@@ -263,17 +285,37 @@ onMounted(load)
             </div>
           </div>
 
-          <!-- 悬停操作：补分类 / 删除 -->
-          <div class="mt-1 flex items-center gap-2 opacity-0 transition group-hover:opacity-100">
-            <select
-              v-if="!t.category_id && !t.is_transfer"
-              class="input w-28 !py-1 text-xs"
-              value=""
-              @change="assignCategory(t, $event.target.value)"
-            >
-              <option value="">归类…</option>
-              <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
-            </select>
+          <!-- 行内编辑：自定义名称 / 改分类 / 备注 -->
+          <div v-if="editingId === t.id" class="mt-2 space-y-2 rounded-xl bg-black/[0.03] p-3">
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div class="sm:col-span-2">
+                <label class="label">名称（留空则用平台原始描述）</label>
+                <input v-model="editForm.display_name" class="input" placeholder="给这笔起个名字" />
+              </div>
+              <div>
+                <label class="label">分类</label>
+                <select v-model="editForm.category_id" class="input">
+                  <option value="">未分类</option>
+                  <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+                </select>
+              </div>
+              <div class="sm:col-span-3">
+                <label class="label">备注</label>
+                <input v-model="editForm.memo" class="input" placeholder="可选" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button class="btn-ghost !px-3 !py-1" @click="editingId = null">取消</button>
+              <button class="btn-primary !px-3 !py-1" @click="saveEdit(t)">保存</button>
+            </div>
+          </div>
+
+          <!-- 悬停操作 -->
+          <div
+            v-else
+            class="mt-1 flex items-center gap-3 opacity-0 transition group-hover:opacity-100"
+          >
+            <button class="text-xs text-black/30 hover:text-ink" @click="startEdit(t)">编辑</button>
             <button class="text-xs text-black/30 hover:text-rose-600" @click="remove(t)">删除</button>
           </div>
         </li>

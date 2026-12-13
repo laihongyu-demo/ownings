@@ -310,3 +310,49 @@ func TestSetActive(t *testing.T) {
 		t.Errorf("期望 ErrNotFound，实际 %v", err)
 	}
 }
+
+func TestUpdateAccount_Fields(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountDebit, 10000)
+
+	name := "招商银行（0645）"
+	desc := "工资卡"
+	typ := store.AccountCreditCard
+	got, err := s.UpdateAccount(acc.ID, store.UpdateAccountInput{
+		Name: &name, Type: &typ, Description: &desc,
+	})
+	if err != nil {
+		t.Fatalf("更新账户失败: %v", err)
+	}
+	if got.Name != name || got.Type != typ || got.Description != desc {
+		t.Errorf("字段未更新: %+v", got)
+	}
+
+	// 只改描述，其他字段保持不变
+	desc2 := "备用金卡"
+	got, err = s.UpdateAccount(acc.ID, store.UpdateAccountInput{Description: &desc2})
+	if err != nil {
+		t.Fatalf("更新失败: %v", err)
+	}
+	if got.Name != name || got.Type != typ || got.Description != desc2 {
+		t.Errorf("部分更新影响了其他字段: %+v", got)
+	}
+}
+
+func TestUpdateAccount_Validation(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+
+	empty := "   "
+	if _, err := s.UpdateAccount(acc.ID, store.UpdateAccountInput{Name: &empty}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("空名称应被拒绝，实际 %v", err)
+	}
+	bad := store.AccountType("bitcoin")
+	if _, err := s.UpdateAccount(acc.ID, store.UpdateAccountInput{Type: &bad}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("未知类型应被拒绝，实际 %v", err)
+	}
+	name := "x"
+	if _, err := s.UpdateAccount(999, store.UpdateAccountInput{Name: &name}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("不存在的账户应返回 ErrNotFound，实际 %v", err)
+	}
+}

@@ -35,6 +35,7 @@ type Transaction struct {
 	Merchant       string
 	RawDescription string
 	RawCategory    string
+	DisplayName    string
 	Memo           string
 	Source         string
 	IsRecurring    bool
@@ -212,9 +213,62 @@ func (s *Store) GetTransaction(id int64) (*Transaction, error) {
 	return t, err
 }
 
+// UpdateTransactionInput 是交易编辑入参。nil 表示不修改。
+type UpdateTransactionInput struct {
+	// DisplayName 是用户自定义名称；指向空串表示清除。
+	DisplayName *string
+	// Memo 是用户备注。
+	Memo *string
+	// CategoryID 非 nil 时设置分类；ClearCategory 为 true 时清空分类。
+	CategoryID    *int64
+	ClearCategory bool
+}
+
+// UpdateTransaction 编辑一笔交易的用户侧字段。
+//
+// 刻意不修改 occur_date / amount / direction / account_id：
+// 这些是账目事实，改它们等于改账，应走删除重建而不是静默覆盖。
+// 平台字段（raw_description / raw_category）同样不在此处改——重导会覆盖它们。
+func (s *Store) UpdateTransaction(id int64, in UpdateTransactionInput) (*Transaction, error) {
+	current, err := s.GetTransaction(id)
+	if err != nil {
+		return nil, err
+	}
+	if current.DeletedAt != nil {
+		return nil, fmt.Errorf("%w: 该交易在回收站中，无法编辑", ErrInvalid)
+	}
+
+	display := current.DisplayName
+	if in.DisplayName != nil {
+		display = strings.TrimSpace(*in.DisplayName)
+	}
+	memo := current.Memo
+	if in.Memo != nil {
+		memo = strings.TrimSpace(*in.Memo)
+	}
+
+	category := current.CategoryID
+	if in.ClearCategory {
+		category = nil
+	} else if in.CategoryID != nil {
+		if _, err := s.GetCategory(*in.CategoryID); err != nil {
+			return nil, fmt.Errorf("%w: 分类 %d 不存在", ErrInvalid, *in.CategoryID)
+		}
+		category = in.CategoryID
+	}
+
+	if _, err := s.db.Exec(
+		`UPDATE "transaction" SET display_name = ?, memo = ?, category_id = ? WHERE id = ?`,
+		display, memo, nullInt64(category), id,
+	); err != nil {
+		return nil, fmt.Errorf("更新交易失败: %w", err)
+	}
+	return s.GetTransaction(id)
+}
+
 const transactionColumns = `
 SELECT id, owner_id, account_id, occur_date, amount, direction, transfer_pair_id,
-       refund_of, category_id, merchant, raw_description, raw_category, memo, source,
+       refund_of, category_id, merchant, raw_description, raw_category, display_name, memo, source,
        is_recurring, duplicate_of, deleted_at, created_at
   FROM "transaction"`
 
@@ -290,7 +344,8 @@ func scanTransaction(r rowScanner) (*Transaction, error) {
 		isRecur    int
 	)
 	if err := r.Scan(&t.ID, &t.OwnerID, &t.AccountID, &occurDate, &t.Amount, &dir,
-		&transfer, &refundOf, &categoryID, &t.Merchant, &t.RawDescription, &t.RawCategory, &t.Memo,
+		&transfer, &refundOf, &categoryID, &t.Merchant, &t.RawDescription, &t.RawCategory,
+		&t.DisplayName, &t.Memo,
 		&t.Source, &isRecur, &duplicate, &deletedAt, &createdAt); err != nil {
 		return nil, err
 	}

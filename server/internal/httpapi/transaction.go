@@ -21,6 +21,7 @@ type transactionDTO struct {
 	Merchant       string `json:"merchant"`
 	RawDescription string `json:"raw_description"`
 	RawCategory    string `json:"raw_category"`
+	DisplayName    string `json:"display_name"`
 	Memo           string `json:"memo"`
 	Source         string `json:"source"`
 	IsRecurring    bool   `json:"is_recurring"`
@@ -39,6 +40,7 @@ func toTransactionDTO(t store.Transaction) transactionDTO {
 		Merchant:       t.Merchant,
 		RawDescription: t.RawDescription,
 		RawCategory:    t.RawCategory,
+		DisplayName:    t.DisplayName,
 		Memo:           t.Memo,
 		Source:         t.Source,
 		IsRecurring:    t.IsRecurring,
@@ -92,6 +94,39 @@ func (a *API) getTransaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t, err := a.Store.GetTransaction(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toTransactionDTO(*t))
+}
+
+type updateTransactionRequest struct {
+	DisplayName   *string `json:"display_name"`
+	Memo          *string `json:"memo"`
+	CategoryID    *int64  `json:"category_id"`
+	ClearCategory bool    `json:"clear_category"`
+}
+
+// updateTransaction 编辑交易的用户侧字段（自定义名称、备注、分类）。
+// 金额、日期、方向、账户属于账目事实，不通过此接口修改。
+func (a *API) updateTransaction(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req updateTransactionRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON: "+err.Error())
+		return
+	}
+	t, err := a.Store.UpdateTransaction(id, store.UpdateTransactionInput{
+		DisplayName:   req.DisplayName,
+		Memo:          req.Memo,
+		CategoryID:    req.CategoryID,
+		ClearCategory: req.ClearCategory,
+	})
 	if err != nil {
 		writeStoreError(w, err)
 		return

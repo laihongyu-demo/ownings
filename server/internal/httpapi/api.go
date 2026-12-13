@@ -49,6 +49,7 @@ func (a *API) Routes() http.Handler {
 	r.Route("/api/accounts", func(r chi.Router) {
 		r.Get("/", a.listAccounts)
 		r.Post("/", a.createAccount)
+		r.Patch("/{id}", a.updateAccount)
 		r.Get("/{id}/balance", a.accountBalance)
 		r.Post("/{id}/deactivate", a.deactivate)
 		r.Post("/{id}/activate", a.activate)
@@ -61,6 +62,7 @@ func (a *API) Routes() http.Handler {
 		r.Get("/", a.listTransactions)
 		r.Post("/", a.createTransaction)
 		r.Get("/{id}", a.getTransaction)
+		r.Patch("/{id}", a.updateTransaction)
 		r.Delete("/{id}", a.deleteTransaction)
 	})
 	r.Post("/api/transfers", a.createTransfer)
@@ -116,6 +118,7 @@ type accountDTO struct {
 	Currency       string `json:"currency"`
 	OpeningBalance int64  `json:"opening_balance_cents"`
 	OpeningDate    string `json:"opening_date"`
+	Description    string `json:"description"`
 	IsActive       bool   `json:"is_active"`
 	Balance        int64  `json:"balance_cents"`
 }
@@ -144,6 +147,7 @@ type createAccountRequest struct {
 	Type           string `json:"type"`
 	OpeningBalance int64  `json:"opening_balance_cents"`
 	OpeningDate    string `json:"opening_date"`
+	Description    string `json:"description"`
 }
 
 func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +166,7 @@ func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
 		Type:           store.AccountType(req.Type),
 		OpeningBalance: req.OpeningBalance,
 		OpeningDate:    openingDate,
+		Description:    req.Description,
 	})
 	if err != nil {
 		writeStoreError(w, err)
@@ -268,9 +273,47 @@ func toDTO(a store.Account, balance int64) accountDTO {
 		Currency:       a.Currency,
 		OpeningBalance: a.OpeningBalance,
 		OpeningDate:    a.OpeningDate.Format("2006-01-02"),
+		Description:    a.Description,
 		IsActive:       a.IsActive,
 		Balance:        balance,
 	}
+}
+
+type updateAccountRequest struct {
+	Name        *string `json:"name"`
+	Type        *string `json:"type"`
+	Description *string `json:"description"`
+}
+
+// updateAccount 编辑账户名称、类型与描述。
+func (a *API) updateAccount(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req updateAccountRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON: "+err.Error())
+		return
+	}
+
+	in := store.UpdateAccountInput{Name: req.Name, Description: req.Description}
+	if req.Type != nil {
+		t := store.AccountType(*req.Type)
+		in.Type = &t
+	}
+	acc, err := a.Store.UpdateAccount(id, in)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	bal, err := a.Store.CurrentBalance(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toDTO(*acc, bal))
 }
 
 // parseDate 接受 "2006-01-02" 或 RFC3339。

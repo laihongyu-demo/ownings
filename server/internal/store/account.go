@@ -49,6 +49,7 @@ type Account struct {
 	Currency       string
 	OpeningBalance int64 // 分
 	OpeningDate    time.Time
+	Description    string
 	IsActive       bool
 	CreatedAt      time.Time
 }
@@ -70,6 +71,7 @@ type CreateAccountInput struct {
 	Type           AccountType
 	OpeningBalance int64
 	OpeningDate    time.Time
+	Description    string
 }
 
 // CreateAccount 新建账户。
@@ -87,9 +89,10 @@ func (s *Store) CreateAccount(in CreateAccountInput) (*Account, error) {
 
 	now := time.Now().UTC()
 	res, err := s.db.Exec(
-		`INSERT INTO account (owner_id, name, type, currency, opening_balance, opening_date, is_active, created_at)
-		 VALUES (1, ?, ?, 'CNY', ?, ?, 1, ?)`,
-		name, string(in.Type), in.OpeningBalance, in.OpeningDate.UTC().Format(timeLayout), now.Format(timeLayout),
+		`INSERT INTO account (owner_id, name, type, currency, opening_balance, opening_date, description, is_active, created_at)
+		 VALUES (1, ?, ?, 'CNY', ?, ?, ?, 1, ?)`,
+		name, string(in.Type), in.OpeningBalance, in.OpeningDate.UTC().Format(timeLayout),
+		strings.TrimSpace(in.Description), now.Format(timeLayout),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("新建账户失败: %w", err)
@@ -104,7 +107,7 @@ func (s *Store) CreateAccount(in CreateAccountInput) (*Account, error) {
 // GetAccount 按 ID 取账户。
 func (s *Store) GetAccount(id int64) (*Account, error) {
 	row := s.db.QueryRow(
-		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, is_active, created_at
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, is_active, created_at
 		   FROM account WHERE id = ?`, id)
 	a, err := scanAccount(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -116,7 +119,7 @@ func (s *Store) GetAccount(id int64) (*Account, error) {
 // ListAccounts 返回全部账户，含停用账户。
 func (s *Store) ListAccounts() ([]Account, error) {
 	rows, err := s.db.Query(
-		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, is_active, created_at
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, is_active, created_at
 		   FROM account ORDER BY is_active DESC, id`)
 	if err != nil {
 		return nil, fmt.Errorf("查询账户失败: %w", err)
@@ -192,6 +195,48 @@ func (s *Store) SetActive(id int64, active bool) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+// UpdateAccountInput 是账户编辑入参。nil 表示该字段不修改。
+type UpdateAccountInput struct {
+	Name        *string
+	Type        *AccountType
+	Description *string
+}
+
+// UpdateAccount 编辑账户的名称、类型与描述（不含期初，期初走专门的留痕通道）。
+func (s *Store) UpdateAccount(id int64, in UpdateAccountInput) (*Account, error) {
+	current, err := s.GetAccount(id)
+	if err != nil {
+		return nil, err
+	}
+
+	name := current.Name
+	if in.Name != nil {
+		name = strings.TrimSpace(*in.Name)
+		if name == "" {
+			return nil, fmt.Errorf("%w: 账户名称不能为空", ErrInvalid)
+		}
+	}
+	typ := current.Type
+	if in.Type != nil {
+		if !validAccountTypes[*in.Type] {
+			return nil, fmt.Errorf("%w: 未知账户类型 %q", ErrInvalid, *in.Type)
+		}
+		typ = *in.Type
+	}
+	desc := current.Description
+	if in.Description != nil {
+		desc = strings.TrimSpace(*in.Description)
+	}
+
+	if _, err := s.db.Exec(
+		`UPDATE account SET name = ?, type = ?, description = ? WHERE id = ?`,
+		name, string(typ), desc, id,
+	); err != nil {
+		return nil, fmt.Errorf("更新账户失败: %w", err)
+	}
+	return s.GetAccount(id)
 }
 
 // AdjustLogEntry 是一条期初修正留痕。
@@ -281,7 +326,7 @@ func scanAccount(r rowScanner) (*Account, error) {
 		createdAt   string
 	)
 	if err := r.Scan(&a.ID, &a.OwnerID, &a.Name, &typ, &a.Currency,
-		&a.OpeningBalance, &openingDate, &isActive, &createdAt); err != nil {
+		&a.OpeningBalance, &openingDate, &a.Description, &isActive, &createdAt); err != nil {
 		return nil, err
 	}
 	a.Type = AccountType(typ)

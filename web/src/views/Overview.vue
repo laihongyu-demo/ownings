@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { onMounted, ref, computed } from 'vue'
 import { api, yuan, accountTypeLabel, ACCOUNT_TYPES, toLocalDate } from '../api.js'
 
@@ -9,6 +9,8 @@ const error = ref('')
 const showForm = ref(false)
 const saving = ref(false)
 const form = ref({ name: '', type: 'debit', opening: '0.00', date: today() })
+// 编辑中的账户（null 表示没有在编辑）
+const editing = ref(null)
 
 function today() {
   return toLocalDate()
@@ -58,6 +60,26 @@ async function submit() {
 }
 
 onMounted(load)
+
+function startEdit(a) {
+  editing.value = { id: a.id, name: a.name, type: a.type, description: a.description || '' }
+}
+
+async function saveEdit() {
+  const e = editing.value
+  if (!e) return
+  saving.value = true
+  error.value = ''
+  try {
+    await api.updateAccount(e.id, { name: e.name, type: e.type, description: e.description })
+    editing.value = null
+    await load()
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    saving.value = false
+  }
+}
 </script>
 
 <template>
@@ -142,19 +164,60 @@ onMounted(load)
         还没有账户，先建一个吧
       </p>
       <ul v-else class="divide-y divide-black/5">
-        <li v-for="a in accounts" :key="a.id" class="flex items-center justify-between py-3">
-          <div>
-            <p class="text-sm font-medium" :class="a.is_active ? '' : 'text-black/30 line-through'">
-              {{ a.name }}
-            </p>
-            <p class="text-xs text-black/40">{{ accountTypeLabel(a.type) }}</p>
+        <li v-for="a in accounts" :key="a.id" class="py-3">
+          <!-- 查看态 -->
+          <div v-if="editing?.id !== a.id" class="group flex items-center justify-between">
+            <div class="min-w-0">
+              <p class="text-sm font-medium" :class="a.is_active ? '' : 'text-black/30 line-through'">
+                {{ a.name }}
+              </p>
+              <p class="truncate text-xs text-black/40">
+                {{ accountTypeLabel(a.type) }}
+                <span v-if="a.description"> · {{ a.description }}</span>
+                <span v-if="!a.is_active"> · 已停用</span>
+              </p>
+            </div>
+            <div class="flex items-center gap-3">
+              <p
+                class="num text-sm font-medium"
+                :class="a.balance_cents < 0 ? 'text-rose-600' : ''"
+              >
+                {{ yuan(a.balance_cents) }}
+              </p>
+              <button
+                class="text-xs text-black/30 opacity-0 transition group-hover:opacity-100 hover:text-ink"
+                @click="startEdit(a)"
+              >
+                编辑
+              </button>
+            </div>
           </div>
-          <p
-            class="num text-sm font-medium"
-            :class="a.balance_cents < 0 ? 'text-rose-600' : ''"
-          >
-            {{ yuan(a.balance_cents) }}
-          </p>
+
+          <!-- 编辑态 -->
+          <div v-else class="space-y-2">
+            <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div>
+                <label class="label">名称</label>
+                <input v-model="editing.name" class="input" />
+              </div>
+              <div>
+                <label class="label">类型</label>
+                <select v-model="editing.type" class="input">
+                  <option v-for="t in ACCOUNT_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
+                </select>
+              </div>
+              <div class="sm:col-span-2">
+                <label class="label">描述（可选）</label>
+                <input v-model="editing.description" class="input" placeholder="例如：工资卡 / 尾号 0645" />
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button class="btn-ghost" @click="editing = null">取消</button>
+              <button class="btn-primary" :disabled="saving || !editing.name.trim()" @click="saveEdit">
+                {{ saving ? '保存中…' : '保存' }}
+              </button>
+            </div>
+          </div>
         </li>
       </ul>
     </section>

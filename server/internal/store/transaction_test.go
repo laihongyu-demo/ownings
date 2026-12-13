@@ -284,3 +284,60 @@ func TestTemplates_RejectNeutralAndNegative(t *testing.T) {
 		t.Errorf("模板名不能为空，实际 %v", err)
 	}
 }
+
+func TestUpdateTransaction_DisplayNameAndCategory(t *testing.T) {
+	d, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	food, err := s.CreateCategory("T_餐饮2", nil, "expense")
+	if err != nil {
+		t.Fatalf("建分类失败: %v", err)
+	}
+	id := insertNamedTx(t, d, acc.ID, day, 2350, "expense", "某便利店", "")
+
+	// 导入的行没有商品名，用户给它起个名字
+	name := "早饭"
+	got, err := s.UpdateTransaction(id, store.UpdateTransactionInput{
+		DisplayName: &name, CategoryID: &food.ID,
+	})
+	if err != nil {
+		t.Fatalf("更新交易失败: %v", err)
+	}
+	if got.DisplayName != name {
+		t.Errorf("自定义名称未生效: %q", got.DisplayName)
+	}
+	if got.CategoryID == nil || *got.CategoryID != food.ID {
+		t.Errorf("分类未更新: %v", got.CategoryID)
+	}
+
+	// 归错了要能改
+	other, _ := s.CreateCategory("T_餐饮3", nil, "expense")
+	got, err = s.UpdateTransaction(id, store.UpdateTransactionInput{CategoryID: &other.ID})
+	if err != nil {
+		t.Fatalf("改分类失败: %v", err)
+	}
+	if got.CategoryID == nil || *got.CategoryID != other.ID {
+		t.Errorf("分类未改成新值: %v", got.CategoryID)
+	}
+
+	// 清空分类
+	got, err = s.UpdateTransaction(id, store.UpdateTransactionInput{ClearCategory: true})
+	if err != nil {
+		t.Fatalf("清空分类失败: %v", err)
+	}
+	if got.CategoryID != nil {
+		t.Errorf("分类应已清空，实际 %v", *got.CategoryID)
+	}
+}
+
+func TestUpdateTransaction_RejectsInvalid(t *testing.T) {
+	d, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+	id := insertNamedTx(t, d, acc.ID, day, 100, "expense", "x", "")
+	missing := int64(999)
+	if _, err := s.UpdateTransaction(id, store.UpdateTransactionInput{CategoryID: &missing}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("不存在的分类应被拒绝，实际 %v", err)
+	}
+	if _, err := s.UpdateTransaction(999, store.UpdateTransactionInput{}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("不存在的交易应返回 ErrNotFound，实际 %v", err)
+	}
+}

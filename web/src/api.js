@@ -43,6 +43,8 @@ export const api = {
   // 账户
   listAccounts: () => request('/api/accounts'),
   createAccount: (payload) => request('/api/accounts', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAccount: (id, payload) =>
+    request(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   balanceAsOf: (id, asOf) =>
     request(`/api/accounts/${id}/balance${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`),
   deactivate: (id) => request(`/api/accounts/${id}/deactivate`, { method: 'POST' }),
@@ -61,6 +63,8 @@ export const api = {
   },
   createTransaction: (payload) =>
     request('/api/transactions', { method: 'POST', body: JSON.stringify(payload) }),
+  updateTransaction: (id, payload) =>
+    request(`/api/transactions/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   setTransactionCategory: (id, payload) =>
     request(`/api/transactions/${id}/category`, {
       method: 'PATCH',
