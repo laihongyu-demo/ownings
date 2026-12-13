@@ -26,6 +26,7 @@ type Imported struct {
 	ImportFileID int64
 	Inserted     int
 	Duplicated   int // 命中唯一索引、被跳过的重复交易
+	Revived      int // 之前被撤销、本次重新启用的交易
 	Revoked      int
 }
 
@@ -35,6 +36,20 @@ func (s *Store) FindImportByHash(hash string) (*ImportFile, error) {
 	row := s.db.QueryRow(
 		`SELECT id, adapter_id, file_hash, imported_at, row_count, date_from, date_to, revoked_at
 		   FROM import_file WHERE file_hash = ?`, hash)
+	f, err := scanImportFile(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return f, err
+}
+
+// FindActiveImportByHash 查找**未撤销**的同哈希批次。
+// 只有它才应该拦住重导；已撤销的批次必须允许重来，否则「撤销」没有意义。
+func (s *Store) FindActiveImportByHash(hash string) (*ImportFile, error) {
+	row := s.db.QueryRow(
+		`SELECT id, adapter_id, file_hash, imported_at, row_count, date_from, date_to, revoked_at
+		   FROM import_file WHERE file_hash = ? AND revoked_at IS NULL
+		  ORDER BY id DESC LIMIT 1`, hash)
 	f, err := scanImportFile(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -76,7 +91,8 @@ func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, record
 	}
 
 	// 整文件防重导：同一哈希已导入过就直接拒绝（需求 7.1.3）。
-	if existing, err := s.FindImportByHash(fileHash); err == nil {
+	// 但**已撤销**的批次不算——撤销的目的就是允许重来。
+	if existing, err := s.FindActiveImportByHash(fileHash); err == nil {
 		return nil, fmt.Errorf("%w: 该文件已于 %s 导入过（批次 #%d）",
 			ErrInvalid, existing.ImportedAt.Format("2006-01-02 15:04"), existing.ID)
 	} else if !errors.Is(err, ErrNotFound) {
@@ -105,8 +121,8 @@ func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, record
 		return nil, err
 	}
 
-	inserted, duplicated := 0, 0
-	stmt, err := tx.Prepare(
+	inserted, duplicated, revived := 0, 0, 0
+	insertStmt, err := tx.Prepare(
 		`INSERT OR IGNORE INTO "transaction"
 		   (owner_id, account_id, occur_date, amount, direction, merchant, raw_description,
 		    raw_category, memo, source, source_file_id, external_id, created_at)
@@ -114,10 +130,42 @@ func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, record
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = stmt.Close() }()
+	defer func() { _ = insertStmt.Close() }()
 
 	for _, r := range records {
-		out, err := stmt.Exec(
+		// 交易号已存在？被撤销过的直接「复活」，否则算重复跳过。
+		// 复活时用本次解析结果刷新平台字段，这样补列（如 V0007 的 raw_category）
+		// 可以通过「撤销 + 重导」回填到历史数据上。
+		var (
+			existingID int64
+			deletedAt  sql.NullString
+		)
+		err := tx.QueryRow(
+			`SELECT id, deleted_at FROM "transaction" WHERE external_id = ?`, r.ExternalID,
+		).Scan(&existingID, &deletedAt)
+		if err == nil {
+			if !deletedAt.Valid {
+				duplicated++
+				continue
+			}
+			if _, err := tx.Exec(
+				`UPDATE "transaction"
+				    SET deleted_at = NULL, account_id = ?, occur_date = ?, amount = ?, direction = ?,
+				        merchant = ?, raw_description = ?, raw_category = ?, memo = ?, source_file_id = ?
+				  WHERE id = ?`,
+				accountID, r.OccurDate.UTC().Format(timeLayout), r.AmountCents, r.Direction,
+				r.Merchant, r.RawDescription, r.RawCategory, r.Memo, fileID, existingID,
+			); err != nil {
+				return nil, fmt.Errorf("恢复已撤销的交易失败（%s）: %w", r.ExternalID, err)
+			}
+			revived++
+			continue
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+
+		out, err := insertStmt.Exec(
 			accountID, r.OccurDate.UTC().Format(timeLayout), r.AmountCents, r.Direction,
 			r.Merchant, r.RawDescription, r.RawCategory, r.Memo, fileID, r.ExternalID, now.Format(timeLayout),
 		)
@@ -138,7 +186,7 @@ func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, record
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return &Imported{ImportFileID: fileID, Inserted: inserted, Duplicated: duplicated}, nil
+	return &Imported{ImportFileID: fileID, Inserted: inserted, Duplicated: duplicated, Revived: revived}, nil
 }
 
 // RevokeImport 撤销一个导入批次（需求 7.1.3「支持按批次范围撤销」）。

@@ -178,3 +178,95 @@ func TestListImportFiles(t *testing.T) {
 		t.Error("批次应记录时间范围")
 	}
 }
+
+// 撤销后必须能重新导入同一份文件——否则「撤销」没有意义。
+func TestCommitImport_ReimportAfterRevoke(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	records := []adapter.Record{
+		rec(1, 1000, "expense", "alipay:1"),
+		rec(2, 2000, "expense", "alipay:2"),
+	}
+
+	first, err := s.CommitImport("alipay/csv", "same-hash", acc.ID, records)
+	if err != nil {
+		t.Fatalf("首次导入失败: %v", err)
+	}
+	if _, err := s.RevokeImport(first.ImportFileID); err != nil {
+		t.Fatalf("撤销失败: %v", err)
+	}
+
+	// 同一文件、同一哈希，撤销后应当允许重导，且把旧记录「复活」而不是插入新行
+	second, err := s.CommitImport("alipay/csv", "same-hash", acc.ID, records)
+	if err != nil {
+		t.Fatalf("撤销后应允许重导，实际失败: %v", err)
+	}
+	if second.Revived != 2 {
+		t.Errorf("应复活 2 条，实际 %d（inserted=%d）", second.Revived, second.Inserted)
+	}
+	if second.Inserted != 0 {
+		t.Errorf("不应插入新行，实际 %d", second.Inserted)
+	}
+
+	list, err := s.ListTransactions(store.TransactionFilter{})
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if len(list) != 2 {
+		t.Errorf("复活后应仍是 2 条可见流水，实际 %d", len(list))
+	}
+}
+
+// 重导时用新解析结果刷新平台字段——这是补列后回填历史数据的唯一途径。
+func TestCommitImport_ReviveRefreshesFields(t *testing.T) {
+	_, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
+
+	// 首次导入：平台交易类型为空（模拟 V0007 之前的老数据）
+	old := []adapter.Record{{
+		OccurDate:   time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC),
+		AmountCents: 1000,
+		Direction:   "expense",
+		Merchant:    "某商户",
+		ExternalID:  "alipay:1",
+	}}
+	first, err := s.CommitImport("alipay/csv", "h-old", acc.ID, old)
+	if err != nil {
+		t.Fatalf("首次导入失败: %v", err)
+	}
+	if _, err := s.RevokeImport(first.ImportFileID); err != nil {
+		t.Fatalf("撤销失败: %v", err)
+	}
+
+	// 重导：这次带了 raw_category
+	fresh := []adapter.Record{{
+		OccurDate:      time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC),
+		AmountCents:    1000,
+		Direction:      "expense",
+		Merchant:       "某商户",
+		RawDescription: "某商品",
+		RawCategory:    "支付宝担保交易",
+		ExternalID:     "alipay:1",
+	}}
+	second, err := s.CommitImport("alipay/csv", "h-new", acc.ID, fresh)
+	if err != nil {
+		t.Fatalf("重导失败: %v", err)
+	}
+	if second.Revived != 1 {
+		t.Fatalf("应复活 1 条，实际 %d", second.Revived)
+	}
+
+	list, err := s.ListTransactions(store.TransactionFilter{})
+	if err != nil {
+		t.Fatalf("查询失败: %v", err)
+	}
+	if len(list) != 1 {
+		t.Fatalf("应有 1 条流水，实际 %d", len(list))
+	}
+	if list[0].RawCategory != "支付宝担保交易" {
+		t.Errorf("复活时应刷新 raw_category，实际 %q", list[0].RawCategory)
+	}
+	if list[0].RawDescription != "某商品" {
+		t.Errorf("复活时应刷新 raw_description，实际 %q", list[0].RawDescription)
+	}
+}

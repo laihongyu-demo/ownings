@@ -159,6 +159,7 @@ func (a *API) importCommit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"import_file_id": result.ImportFileID,
 		"inserted":       result.Inserted,
+		"revived":        result.Revived,
 		"duplicated":     result.Duplicated,
 		"skipped":        parsed.Stats.Skipped,
 	})
