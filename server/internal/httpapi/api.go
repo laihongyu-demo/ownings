@@ -42,8 +42,15 @@ func (a *API) Routes() http.Handler {
 		r.Get("/", a.listTransactions)
 		r.Post("/", a.createTransaction)
 		r.Get("/{id}", a.getTransaction)
+		r.Delete("/{id}", a.deleteTransaction)
 	})
 	r.Post("/api/transfers", a.createTransfer)
+	r.Route("/api/trash", func(r chi.Router) {
+		r.Get("/", a.listTrash)
+		r.Put("/retention", a.updateRetention)
+		r.Post("/{id}/restore", a.restoreTransaction)
+		r.Delete("/{id}", a.purgeTransaction)
+	})
 	r.Route("/api/templates", func(r chi.Router) {
 		r.Get("/", a.listTemplates)
 		r.Post("/", a.createTemplate)
