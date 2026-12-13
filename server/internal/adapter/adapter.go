@@ -19,6 +19,7 @@ type Record struct {
 	Direction      string // income | expense | neutral
 	Merchant       string
 	RawDescription string // 平台原始商品名，不清洗（ADR-0004）
+	RawCategory    string // 平台交易类型，如「转账」「微信红包」「商户消费」
 	Memo           string
 	Status         string
 	ExternalID     string // <平台>:<平台交易号>（ADR-0007）

@@ -20,6 +20,7 @@ type transactionDTO struct {
 	CategoryID     *int64 `json:"category_id,omitempty"`
 	Merchant       string `json:"merchant"`
 	RawDescription string `json:"raw_description"`
+	RawCategory    string `json:"raw_category"`
 	Memo           string `json:"memo"`
 	Source         string `json:"source"`
 	IsRecurring    bool   `json:"is_recurring"`
@@ -37,6 +38,7 @@ func toTransactionDTO(t store.Transaction) transactionDTO {
 		CategoryID:     t.CategoryID,
 		Merchant:       t.Merchant,
 		RawDescription: t.RawDescription,
+		RawCategory:    t.RawCategory,
 		Memo:           t.Memo,
 		Source:         t.Source,
 		IsRecurring:    t.IsRecurring,

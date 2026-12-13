@@ -98,6 +98,13 @@ func TestAlipayParse_UTF8(t *testing.T) {
 		t.Errorf("退款记录 = %d，期望 1", refunds)
 	}
 
+	// 平台交易类型必须被保留（V0007），流水列表靠它标注「这笔钱是什么性质」
+	for _, r := range p.Records {
+		if r.RawCategory == "" {
+			t.Errorf("记录 %s 缺少 raw_category", r.ExternalID)
+		}
+	}
+
 	// 跳过清单必须能让人看懂为什么没进来
 	if len(p.Skipped) != 1 || p.Skipped[0].Reason != "交易关闭" {
 		t.Errorf("跳过清单不符: %+v", p.Skipped)

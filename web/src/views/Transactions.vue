@@ -1,14 +1,16 @@
-﻿<script setup>
-import { onMounted, ref, computed } from 'vue'
+<script setup>
+import { onMounted, ref, computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { api, yuan, accountTypeLabel, toLocalDate, fmtDate } from '../api.js'
+import { api, yuan, fmtDate, toLocalDate } from '../api.js'
 
 const accounts = ref([])
 const transactions = ref([])
+const categories = ref([])
 const loading = ref(true)
 const error = ref('')
 const saving = ref(false)
 const filterAccount = ref('')
+const filterCategory = ref('')
 
 const form = ref({
   account_id: '',
@@ -17,6 +19,7 @@ const form = ref({
   occur_date: toLocalDate(),
   merchant: '',
   memo: '',
+  category_id: '',
 })
 
 const directionLabel = { income: '收入', expense: '支出', neutral: '中性' }
@@ -26,20 +29,47 @@ const directionClass = {
   neutral: 'text-black/40',
 }
 
+const categoryName = (id) => categories.value.find((c) => c.id === id)?.name ?? ''
+
+// 方向决定可选分类：支出只能选支出类，收入只能选收入类，中性两类都可以
+const selectableCategories = computed(() => {
+  const d = form.value.direction
+  if (d === 'neutral') return categories.value
+  return categories.value.filter((c) => c.kind === d)
+})
+
+// 切换方向后，原先选的分类可能不属于新方向，必须清掉
+watch(
+  () => form.value.direction,
+  () => {
+    if (!form.value.category_id) return
+    const ok = selectableCategories.value.some((c) => String(c.id) === String(form.value.category_id))
+    if (!ok) form.value.category_id = ''
+  },
+)
+
 const filtered = computed(() =>
-  filterAccount.value
-    ? transactions.value.filter((t) => t.account_id === Number(filterAccount.value))
-    : transactions.value,
+  transactions.value.filter((t) => {
+    if (filterAccount.value && t.account_id !== Number(filterAccount.value)) return false
+    if (filterCategory.value === 'uncategorized') return !t.category_id
+    if (filterCategory.value && t.category_id !== Number(filterCategory.value)) return false
+    return true
+  }),
 )
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [accRes, txRes] = await Promise.all([api.listAccounts(), api.listTransactions({ limit: 100 })])
+    const [accRes, txRes, catRes] = await Promise.all([
+      api.listAccounts(),
+      api.listTransactions({ limit: 100 }),
+      api.listCategories(),
+    ])
     accounts.value = accRes.accounts || []
     transactions.value = txRes.transactions || []
-    if (!form.value.account_id && accounts.value.length) {
+    categories.value = catRes.categories || []
+    if (!form.value.account_id) {
       form.value.account_id = accounts.value.find((a) => a.is_active)?.id ?? ''
     }
   } catch (e) {
@@ -60,6 +90,7 @@ async function submit() {
       occur_date: form.value.occur_date,
       merchant: form.value.merchant,
       memo: form.value.memo,
+      category_id: form.value.category_id ? Number(form.value.category_id) : null,
     })
     form.value.amount = '0.00'
     form.value.merchant = ''
@@ -82,8 +113,28 @@ async function remove(tx) {
   }
 }
 
-function accountName(id) {
-  return accounts.value.find((a) => a.id === id)?.name ?? `#${id}`
+// 手工补分类：可选「记住规则」，下次同类商户自动归类
+async function assignCategory(tx, categoryId) {
+  if (!categoryId) return
+  const remember = tx.merchant
+    ? confirm(`记住规则：以后「${tx.merchant}」自动归到这个分类？`)
+    : false
+  try {
+    await api.setTransactionCategory(tx.id, {
+      category_id: Number(categoryId),
+      remember_keyword: remember ? tx.merchant : '',
+    })
+    await load()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+const accountName = (id) => accounts.value.find((a) => a.id === id)?.name ?? `#${id}`
+
+// 主标题优先用平台原始商品名（信息量最大），其次商户，再其次备注
+function headline(t) {
+  return t.raw_description || t.merchant || t.memo || '（无描述）'
 }
 
 onMounted(load)
@@ -105,7 +156,7 @@ onMounted(load)
     <section class="card">
       <h2 class="mb-3 text-sm font-medium">记一笔</h2>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div class="col-span-2 sm:col-span-1">
+        <div>
           <label class="label">账户</label>
           <select v-model="form.account_id" class="input">
             <option v-for="a in accounts.filter((x) => x.is_active)" :key="a.id" :value="a.id">
@@ -129,8 +180,15 @@ onMounted(load)
           <label class="label">日期</label>
           <input v-model="form.occur_date" type="date" class="input" />
         </div>
+        <div class="col-span-2 sm:col-span-2">
+          <label class="label">分类</label>
+          <select v-model="form.category_id" class="input">
+            <option value="">未分类</option>
+            <option v-for="c in selectableCategories" :key="c.id" :value="c.id">{{ c.name }}</option>
+          </select>
+        </div>
         <div class="col-span-2">
-          <label class="label">商户 / 备注</label>
+          <label class="label">商户</label>
           <input v-model="form.merchant" class="input" placeholder="便利店" />
         </div>
       </div>
@@ -143,12 +201,19 @@ onMounted(load)
 
     <!-- 流水列表 -->
     <section class="card">
-      <div class="mb-3 flex items-center justify-between">
+      <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-medium">流水</h2>
-        <select v-model="filterAccount" class="input w-40 text-xs">
-          <option value="">全部账户</option>
-          <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
-        </select>
+        <div class="flex gap-2">
+          <select v-model="filterAccount" class="input w-32 text-xs">
+            <option value="">全部账户</option>
+            <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
+          </select>
+          <select v-model="filterCategory" class="input w-32 text-xs">
+            <option value="">全部分类</option>
+            <option value="uncategorized">未分类</option>
+            <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+          </select>
+        </div>
       </div>
 
       <p v-if="loading" class="py-6 text-center text-sm text-black/40">加载中…</p>
@@ -156,32 +221,60 @@ onMounted(load)
         没有流水
       </p>
       <ul v-else class="divide-y divide-black/5">
-        <li v-for="t in filtered" :key="t.id" class="group flex items-center justify-between py-3">
-          <div class="min-w-0">
-            <p class="truncate text-sm">
-              {{ t.merchant || t.memo || '（无商户）' }}
-              <span
-                v-if="t.is_transfer"
-                class="ml-1 rounded bg-black/5 px-1.5 py-0.5 text-[10px] text-black/50"
-                >转账</span
-              >
-            </p>
-            <p class="mt-0.5 text-xs text-black/40">
-              {{ fmtDate(t.occur_date) }} · {{ accountName(t.account_id) }} ·
-              {{ directionLabel[t.direction] }}
-            </p>
+        <li v-for="t in filtered" :key="t.id" class="group py-3">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <!-- 主行：描述性信息 -->
+              <p class="truncate text-sm">
+                {{ headline(t) }}
+                <span
+                  v-if="t.raw_category"
+                  class="ml-1 rounded bg-black/[0.06] px-1.5 py-0.5 text-[10px] text-black/50"
+                  >{{ t.raw_category }}</span
+                >
+                <span
+                  v-if="t.is_transfer"
+                  class="ml-1 rounded bg-black/5 px-1.5 py-0.5 text-[10px] text-black/50"
+                  >转账</span
+                >
+              </p>
+              <!-- 副行：元信息 -->
+              <p class="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-black/40">
+                <span>{{ fmtDate(t.occur_date) }}</span>
+                <span>·</span>
+                <span>{{ accountName(t.account_id) }}</span>
+                <span>·</span>
+                <span>{{ directionLabel[t.direction] }}</span>
+                <span>·</span>
+                <span :class="t.category_id ? 'text-black/60' : 'text-amber-600'">
+                  {{ t.category_id ? categoryName(t.category_id) : '未分类' }}
+                </span>
+                <span>·</span>
+                <span>{{ t.source === 'import' ? '导入' : '手记' }}</span>
+              </p>
+              <p v-if="t.memo && t.memo !== headline(t)" class="mt-0.5 truncate text-xs text-black/30">
+                备注：{{ t.memo }}
+              </p>
+            </div>
+            <div class="flex shrink-0 items-center gap-2">
+              <span class="num text-sm font-medium" :class="directionClass[t.direction]">
+                {{ t.direction === 'expense' ? '−' : t.direction === 'income' ? '+' : '' }}{{ yuan(t.amount_cents) }}
+              </span>
+            </div>
           </div>
-          <div class="flex items-center gap-3">
-            <span class="num text-sm font-medium" :class="directionClass[t.direction]">
-              {{ t.direction === 'expense' ? '−' : t.direction === 'income' ? '+' : '' }}{{ yuan(t.amount_cents) }}
-            </span>
-            <button
-              class="rounded px-1 text-xs text-black/30 opacity-0 transition group-hover:opacity-100 hover:text-rose-600"
-              title="移入回收站"
-              @click="remove(t)"
+
+          <!-- 悬停操作：补分类 / 删除 -->
+          <div class="mt-1 flex items-center gap-2 opacity-0 transition group-hover:opacity-100">
+            <select
+              v-if="!t.category_id && !t.is_transfer"
+              class="input w-28 !py-1 text-xs"
+              value=""
+              @change="assignCategory(t, $event.target.value)"
             >
-              删除
-            </button>
+              <option value="">归类…</option>
+              <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
+            <button class="text-xs text-black/30 hover:text-rose-600" @click="remove(t)">删除</button>
           </div>
         </li>
       </ul>

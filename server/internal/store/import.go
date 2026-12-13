@@ -109,8 +109,8 @@ func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, record
 	stmt, err := tx.Prepare(
 		`INSERT OR IGNORE INTO "transaction"
 		   (owner_id, account_id, occur_date, amount, direction, merchant, raw_description,
-		    memo, source, source_file_id, external_id, created_at)
-		 VALUES (1, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?)`)
+		    raw_category, memo, source, source_file_id, external_id, created_at)
+		 VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, ?, ?)`)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, record
 	for _, r := range records {
 		out, err := stmt.Exec(
 			accountID, r.OccurDate.UTC().Format(timeLayout), r.AmountCents, r.Direction,
-			r.Merchant, r.RawDescription, r.Memo, fileID, r.ExternalID, now.Format(timeLayout),
+			r.Merchant, r.RawDescription, r.RawCategory, r.Memo, fileID, r.ExternalID, now.Format(timeLayout),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("写入交易失败（%s）: %w", r.ExternalID, err)

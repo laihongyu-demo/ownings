@@ -61,6 +61,11 @@ export const api = {
   },
   createTransaction: (payload) =>
     request('/api/transactions', { method: 'POST', body: JSON.stringify(payload) }),
+  setTransactionCategory: (id, payload) =>
+    request(`/api/transactions/${id}/category`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
 
   // 统计

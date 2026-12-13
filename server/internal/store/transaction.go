@@ -34,6 +34,7 @@ type Transaction struct {
 	CategoryID     *int64
 	Merchant       string
 	RawDescription string
+	RawCategory    string
 	Memo           string
 	Source         string
 	IsRecurring    bool
@@ -213,7 +214,7 @@ func (s *Store) GetTransaction(id int64) (*Transaction, error) {
 
 const transactionColumns = `
 SELECT id, owner_id, account_id, occur_date, amount, direction, transfer_pair_id,
-       refund_of, category_id, merchant, raw_description, memo, source,
+       refund_of, category_id, merchant, raw_description, raw_category, memo, source,
        is_recurring, duplicate_of, deleted_at, created_at
   FROM "transaction"`
 
@@ -289,7 +290,7 @@ func scanTransaction(r rowScanner) (*Transaction, error) {
 		isRecur    int
 	)
 	if err := r.Scan(&t.ID, &t.OwnerID, &t.AccountID, &occurDate, &t.Amount, &dir,
-		&transfer, &refundOf, &categoryID, &t.Merchant, &t.RawDescription, &t.Memo,
+		&transfer, &refundOf, &categoryID, &t.Merchant, &t.RawDescription, &t.RawCategory, &t.Memo,
 		&t.Source, &isRecur, &duplicate, &deletedAt, &createdAt); err != nil {
 		return nil, err
 	}

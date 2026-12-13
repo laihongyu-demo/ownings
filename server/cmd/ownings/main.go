@@ -74,11 +74,16 @@ func dataDir(flagValue string) (string, error) {
 }
 
 func cmdMigrate(args []string) error {
+	// Go 的 flag 包遇到第一个非 flag 参数就停止解析，而子命令必然是个非 flag 参数。
+	// 若直接 fs.Parse(args)，`migrate status --data X` 里的 --data 会被静默丢弃，
+	// 导致命令跑在默认的 data 目录上——这种"参数被忽略"的 bug 极难察觉。
+	// 因此先把子命令摘出来，再解析剩下的参数，两种书写顺序都支持。
+	sub, rest := splitMigrateArgs(args)
+
 	fs := flag.NewFlagSet("migrate", flag.ExitOnError)
 	data := fs.String("data", "data", "数据目录")
-	_ = fs.Parse(args)
+	_ = fs.Parse(rest)
 
-	sub := fs.Arg(0)
 	if sub == "" {
 		return fmt.Errorf("缺少子命令，可选 status / up / down")
 	}
@@ -125,8 +130,8 @@ func cmdMigrate(args []string) error {
 
 	case "down":
 		steps := 0
-		if rest := fs.Arg(1); rest != "" {
-			if _, err := fmt.Sscanf(rest, "%d", &steps); err != nil {
+		if raw := fs.Arg(0); raw != "" {
+			if _, err := fmt.Sscanf(raw, "%d", &steps); err != nil {
 				return fmt.Errorf("down 的参数应为整数: %w", err)
 			}
 		}
@@ -141,6 +146,21 @@ func cmdMigrate(args []string) error {
 	default:
 		return fmt.Errorf("未知子命令 %q，可选 status / up / down", sub)
 	}
+}
+
+// splitMigrateArgs 把子命令从参数里摘出来，其余参数留给 flag 解析。
+// 这样 `migrate up --data X` 与 `migrate --data X up` 都能工作。
+func splitMigrateArgs(args []string) (sub string, rest []string) {
+	for i, a := range args {
+		switch a {
+		case "status", "up", "down":
+			out := make([]string, 0, len(args)-1)
+			out = append(out, args[:i]...)
+			out = append(out, args[i+1:]...)
+			return a, out
+		}
+	}
+	return "", args
 }
 
 func versionLabel(v int) string {
