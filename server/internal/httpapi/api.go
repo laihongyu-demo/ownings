@@ -1,0 +1,250 @@
+// Package httpapi 提供 JSON API。路由职责单一：解析入参 → 调用 store → 输出 JSON。
+// 业务规则一律放在 store，本包不做业务判断。
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/laihongyu-demo/ownings/server/internal/store"
+)
+
+// API 持有依赖。
+type API struct {
+	Store *store.Store
+}
+
+// New 构造 API。
+func New(s *store.Store) *API { return &API{Store: s} }
+
+// Routes 注册路由。
+func (a *API) Routes() http.Handler {
+	r := chi.NewRouter()
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	r.Route("/api/accounts", func(r chi.Router) {
+		r.Get("/", a.listAccounts)
+		r.Post("/", a.createAccount)
+		r.Get("/{id}/balance", a.accountBalance)
+		r.Post("/{id}/deactivate", a.deactivate)
+		r.Post("/{id}/activate", a.activate)
+		r.Patch("/{id}/opening", a.updateOpening)
+	})
+	return r
+}
+
+// accountDTO 是账户的对外表示。
+// 金额一律用「分」的整数字段，并以 _cents 结尾，避免与元混淆。
+type accountDTO struct {
+	ID             int64  `json:"id"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Currency       string `json:"currency"`
+	OpeningBalance int64  `json:"opening_balance_cents"`
+	OpeningDate    string `json:"opening_date"`
+	IsActive       bool   `json:"is_active"`
+	Balance        int64  `json:"balance_cents"`
+}
+
+func (a *API) listAccounts(w http.ResponseWriter, r *http.Request) {
+	accounts, err := a.Store.ListAccounts()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	now := time.Now().UTC()
+	out := make([]accountDTO, 0, len(accounts))
+	for _, acc := range accounts {
+		bal, err := a.Store.BalanceAsOf(acc.ID, now)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		out = append(out, toDTO(acc, bal))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"accounts": out})
+}
+
+type createAccountRequest struct {
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	OpeningBalance int64  `json:"opening_balance_cents"`
+	OpeningDate    string `json:"opening_date"`
+}
+
+func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
+	var req createAccountRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON: "+err.Error())
+		return
+	}
+	openingDate, err := parseDate(req.OpeningDate)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	acc, err := a.Store.CreateAccount(store.CreateAccountInput{
+		Name:           req.Name,
+		Type:           store.AccountType(req.Type),
+		OpeningBalance: req.OpeningBalance,
+		OpeningDate:    openingDate,
+	})
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toDTO(*acc, acc.OpeningBalance))
+}
+
+func (a *API) accountBalance(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	asOf := time.Now().UTC()
+	if raw := r.URL.Query().Get("asOf"); raw != "" {
+		asOf, err = parseDate(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "asOf 参数非法: "+err.Error())
+			return
+		}
+	}
+	bal, err := a.Store.BalanceAsOf(id, asOf)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"account_id":    id,
+		"as_of":         asOf.Format(time.RFC3339),
+		"balance_cents": bal,
+	})
+}
+
+func (a *API) deactivate(w http.ResponseWriter, r *http.Request) {
+	a.setActive(w, r, false)
+}
+
+func (a *API) activate(w http.ResponseWriter, r *http.Request) {
+	a.setActive(w, r, true)
+}
+
+func (a *API) setActive(w http.ResponseWriter, r *http.Request, active bool) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := a.Store.SetActive(id, active); err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	acc, err := a.Store.GetAccount(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	bal, err := a.Store.CurrentBalance(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toDTO(*acc, bal))
+}
+
+type updateOpeningRequest struct {
+	NewBalance int64  `json:"new_balance_cents"`
+	Reason     string `json:"reason"`
+}
+
+func (a *API) updateOpening(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req updateOpeningRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON: "+err.Error())
+		return
+	}
+	acc, err := a.Store.UpdateOpeningBalance(store.UpdateOpeningInput{
+		AccountID:  id,
+		NewBalance: req.NewBalance,
+		Reason:     req.Reason,
+	})
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	bal, err := a.Store.CurrentBalance(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toDTO(*acc, bal))
+}
+
+func toDTO(a store.Account, balance int64) accountDTO {
+	return accountDTO{
+		ID:             a.ID,
+		Name:           a.Name,
+		Type:           string(a.Type),
+		Currency:       a.Currency,
+		OpeningBalance: a.OpeningBalance,
+		OpeningDate:    a.OpeningDate.Format("2006-01-02"),
+		IsActive:       a.IsActive,
+		Balance:        balance,
+	}
+}
+
+// parseDate 接受 "2006-01-02" 或 RFC3339，统一按 UTC 解释纯日期。
+func parseDate(s string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, errors.New("日期不能为空")
+	}
+	if t, err := time.Parse("2006-01-02", s); err == nil {
+		return t.UTC(), nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}, errors.New("日期格式应为 YYYY-MM-DD 或 RFC3339")
+	}
+	return t.UTC(), nil
+}
+
+func idParam(r *http.Request) (int64, error) {
+	raw := chi.URLParam(r, "id")
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, errors.New("id 非法")
+	}
+	return id, nil
+}
+
+func writeStoreError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, store.ErrInvalid):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+func writeError(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}

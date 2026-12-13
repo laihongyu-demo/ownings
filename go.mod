@@ -3,6 +3,7 @@ module github.com/laihongyu-demo/ownings
 go 1.27.5
 
 require (
+	github.com/go-chi/chi/v5 v5.5.0
 	github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e
 	github.com/xuri/excelize/v2 v2.11.1
 	golang.org/x/text v0.43.0
