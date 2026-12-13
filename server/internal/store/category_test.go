@@ -11,11 +11,11 @@ import (
 func TestCategories_CRUD(t *testing.T) {
 	_, s := setup(t)
 
-	parent, err := s.CreateCategory("餐饮", nil)
+	parent, err := s.CreateCategory("T_餐饮", nil, "expense")
 	if err != nil {
 		t.Fatalf("新建分类失败: %v", err)
 	}
-	child, err := s.CreateCategory("外卖", &parent.ID)
+	child, err := s.CreateCategory("T_外卖", &parent.ID, "expense")
 	if err != nil {
 		t.Fatalf("新建子分类失败: %v", err)
 	}
@@ -27,8 +27,13 @@ func TestCategories_CRUD(t *testing.T) {
 	if err != nil {
 		t.Fatalf("列出分类失败: %v", err)
 	}
-	if len(list) != 2 {
-		t.Errorf("应有 2 个分类，实际 %d", len(list))
+	// 迁移会预置一套通用类目，这里只断言自己新建的两个都在
+	found := map[int64]bool{}
+	for _, c := range list {
+		found[c.ID] = true
+	}
+	if !found[parent.ID] || !found[child.ID] {
+		t.Errorf("新建的分类未出现在列表中（共 %d 条）", len(list))
 	}
 
 	if err := s.DeleteCategory(child.ID); err != nil {
@@ -42,18 +47,18 @@ func TestCategories_CRUD(t *testing.T) {
 func TestCategories_Validation(t *testing.T) {
 	_, s := setup(t)
 
-	if _, err := s.CreateCategory("  ", nil); !errors.Is(err, store.ErrInvalid) {
+	if _, err := s.CreateCategory("  ", nil, "expense"); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("空名称应被拒绝，实际 %v", err)
 	}
 	missing := int64(999)
-	if _, err := s.CreateCategory("x", &missing); !errors.Is(err, store.ErrInvalid) {
+	if _, err := s.CreateCategory("x", &missing, "expense"); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("不存在的父级应被拒绝，实际 %v", err)
 	}
 	// 同级重名
-	if _, err := s.CreateCategory("餐饮", nil); err != nil {
+	if _, err := s.CreateCategory("T_餐饮", nil, "expense"); err != nil {
 		t.Fatalf("首次创建失败: %v", err)
 	}
-	if _, err := s.CreateCategory("餐饮", nil); !errors.Is(err, store.ErrInvalid) {
+	if _, err := s.CreateCategory("T_餐饮", nil, "expense"); !errors.Is(err, store.ErrInvalid) {
 		t.Errorf("同级重名应被拒绝，实际 %v", err)
 	}
 }
@@ -62,7 +67,7 @@ func TestCategories_Validation(t *testing.T) {
 func TestCategories_CannotDeleteWhenInUse(t *testing.T) {
 	d, s := setup(t)
 	acc := mustCreateAccount(t, s, store.AccountCash, 0)
-	cat, err := s.CreateCategory("餐饮", nil)
+	cat, err := s.CreateCategory("T_餐饮", nil, "expense")
 	if err != nil {
 		t.Fatalf("新建分类失败: %v", err)
 	}
@@ -81,8 +86,8 @@ func TestRules_MatchAndApply(t *testing.T) {
 	d, s := setup(t)
 	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
 
-	food, _ := s.CreateCategory("餐饮", nil)
-	transport, _ := s.CreateCategory("交通", nil)
+	food, _ := s.CreateCategory("T_餐饮", nil, "expense")
+	transport, _ := s.CreateCategory("T_交通", nil, "expense")
 
 	// 优先级更高的先匹配
 	if _, err := s.CreateRule(store.CreateRuleInput{
@@ -140,8 +145,8 @@ func TestRules_AmountRangeAndAccount(t *testing.T) {
 	d, s := setup(t)
 	a := mustCreateAccount(t, s, store.AccountDebit, 0)
 	b := mustCreateAccount(t, s, store.AccountWechat, 0)
-	big, _ := s.CreateCategory("大额", nil)
-	byAccount, _ := s.CreateCategory("微信消费", nil)
+	big, _ := s.CreateCategory("T_大额", nil, "expense")
+	byAccount, _ := s.CreateCategory("T_微信", nil, "expense")
 
 	if _, err := s.CreateRule(store.CreateRuleInput{
 		MatchType: store.RuleAmountRange, MatchValue: "10000-", CategoryID: big.ID,
@@ -185,7 +190,7 @@ func TestRules_AmountRangeAndAccount(t *testing.T) {
 func TestSetTransactionCategory_RemembersRule(t *testing.T) {
 	d, s := setup(t)
 	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
-	food, _ := s.CreateCategory("餐饮", nil)
+	food, _ := s.CreateCategory("T_餐饮", nil, "expense")
 
 	txID := insertNamedTx(t, d, acc.ID, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC), 2350, "expense", "肯德基宅急送", "")
 	if err := s.SetTransactionCategory(txID, food.ID, "肯德基"); err != nil {
@@ -217,7 +222,7 @@ func TestSetTransactionCategory_RemembersRule(t *testing.T) {
 func TestStatsSummary_BreakdownAndFilters(t *testing.T) {
 	d, s := setup(t)
 	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
-	food, _ := s.CreateCategory("餐饮", nil)
+	food, _ := s.CreateCategory("T_餐饮", nil, "expense")
 
 	day := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	tx1 := insertNamedTx(t, d, acc.ID, day, 10000, "expense", "餐厅", "")
@@ -254,14 +259,14 @@ func TestStatsSummary_BreakdownAndFilters(t *testing.T) {
 	var uncategorized *store.CategoryBreakdown
 	for i := range sum.ByCategory {
 		switch sum.ByCategory[i].Name {
-		case "餐饮":
+		case "T_餐饮":
 			foodRow = &sum.ByCategory[i]
 		case "未分类":
 			uncategorized = &sum.ByCategory[i]
 		}
 	}
 	if foodRow == nil || foodRow.Expense != 10000 {
-		t.Errorf("餐饮分类支出不符: %+v", foodRow)
+		t.Errorf("T_餐饮 分类支出不符: %+v", foodRow)
 	}
 	// 未分类包含 收入 50000 与 支出 20000
 	if uncategorized == nil || uncategorized.Income != 50000 || uncategorized.Expense != 20000 {

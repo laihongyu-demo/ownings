@@ -15,10 +15,11 @@ type categoryDTO struct {
 	ID       int64  `json:"id"`
 	ParentID *int64 `json:"parent_id,omitempty"`
 	Name     string `json:"name"`
+	Kind     string `json:"kind"`
 }
 
 func toCategoryDTO(c store.Category) categoryDTO {
-	return categoryDTO{ID: c.ID, ParentID: c.ParentID, Name: c.Name}
+	return categoryDTO{ID: c.ID, ParentID: c.ParentID, Name: c.Name, Kind: c.Kind}
 }
 
 func (a *API) listCategories(w http.ResponseWriter, _ *http.Request) {
@@ -37,6 +38,7 @@ func (a *API) listCategories(w http.ResponseWriter, _ *http.Request) {
 type createCategoryRequest struct {
 	Name     string `json:"name"`
 	ParentID *int64 `json:"parent_id"`
+	Kind     string `json:"kind"`
 }
 
 func (a *API) createCategory(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +47,7 @@ func (a *API) createCategory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON: "+err.Error())
 		return
 	}
-	c, err := a.Store.CreateCategory(req.Name, req.ParentID)
+	c, err := a.Store.CreateCategory(req.Name, req.ParentID, req.Kind)
 	if err != nil {
 		writeStoreError(w, err)
 		return
@@ -197,7 +199,7 @@ func (a *API) statsSummary(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "to 参数非法: "+err.Error())
 			return
 		}
-		// 纯日期时包含当天
+		// 纯日期时包含当天：parseDate 返回的是本地零点，加满一天即可覆盖到 23:59:59。
 		if len(raw) == 10 {
 			t = t.Add(24*time.Hour - time.Second)
 		}

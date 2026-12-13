@@ -1,7 +1,7 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { api, yuan } from '../api.js'
+import { api, yuan, fmtDate, fmtDateTime } from '../api.js'
 
 const accounts = ref([])
 const files = ref([])
@@ -176,7 +176,7 @@ onMounted(load)
             </thead>
             <tbody>
               <tr v-for="(r, i) in preview.sample" :key="i" class="border-t border-black/5">
-                <td class="py-1">{{ r.occur_date.slice(0, 10) }}</td>
+                <td class="py-1">{{ fmtDate(r.occur_date) }}</td>
                 <td class="py-1">{{ { income: '收入', expense: '支出', neutral: '中性' }[r.direction] }}</td>
                 <td class="num py-1 text-right">{{ yuan(r.amount_cents) }}</td>
                 <td class="truncate py-1 pl-3">{{ r.merchant }}</td>
@@ -205,7 +205,7 @@ onMounted(load)
               #{{ f.id }} · {{ f.adapter_id }} · {{ f.row_count }} 笔
             </p>
             <p class="text-xs text-black/40">
-              {{ f.imported_at.slice(0, 16).replace('T', ' ') }}
+              {{ fmtDateTime(f.imported_at) }}
               <span v-if="f.date_from"> · {{ f.date_from }} ~ {{ f.date_to }}</span>
               <span v-if="f.revoked_at"> · 已撤销</span>
             </p>

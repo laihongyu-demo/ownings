@@ -11,18 +11,28 @@ import (
 )
 
 // Category 是交易分类（ADR-0008）。
+//
+// Kind 区分收入类与支出类：「餐饮」是支出，「工资」是收入，
+// 混在一张清单里用户没法选。
 type Category struct {
 	ID        int64
 	ParentID  *int64
 	Name      string
+	Kind      string // expense | income
 	SortOrder int64
 }
 
-// CreateCategory 新建分类。
-func (s *Store) CreateCategory(name string, parentID *int64) (*Category, error) {
+// CreateCategory 新建分类。kind 为空时按支出类处理。
+func (s *Store) CreateCategory(name string, parentID *int64, kind string) (*Category, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("%w: 分类名不能为空", ErrInvalid)
+	}
+	if kind == "" {
+		kind = "expense"
+	}
+	if kind != "expense" && kind != "income" {
+		return nil, fmt.Errorf("%w: 分类类型只能是 expense 或 income", ErrInvalid)
 	}
 	if parentID != nil {
 		var exists int
@@ -34,8 +44,8 @@ func (s *Store) CreateCategory(name string, parentID *int64) (*Category, error) 
 		}
 	}
 	res, err := s.db.Exec(
-		`INSERT INTO transaction_category (owner_id, parent_id, name, created_at) VALUES (1, ?, ?, ?)`,
-		nullInt64(parentID), name, time.Now().UTC().Format(timeLayout))
+		`INSERT INTO transaction_category (owner_id, parent_id, name, kind, created_at) VALUES (1, ?, ?, ?, ?)`,
+		nullInt64(parentID), name, kind, time.Now().UTC().Format(timeLayout))
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return nil, fmt.Errorf("%w: 同级下已存在同名分类 %q", ErrInvalid, name)
@@ -51,7 +61,7 @@ func (s *Store) CreateCategory(name string, parentID *int64) (*Category, error) 
 
 // GetCategory 按 ID 取分类。
 func (s *Store) GetCategory(id int64) (*Category, error) {
-	row := s.db.QueryRow(`SELECT id, parent_id, name, sort_order FROM transaction_category WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT id, parent_id, name, kind, sort_order FROM transaction_category WHERE id = ?`, id)
 	c, err := scanCategory(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -62,7 +72,7 @@ func (s *Store) GetCategory(id int64) (*Category, error) {
 // ListCategories 返回全部分类（按父级、排序）。
 func (s *Store) ListCategories() ([]Category, error) {
 	rows, err := s.db.Query(
-		`SELECT id, parent_id, name, sort_order FROM transaction_category ORDER BY sort_order, id`)
+		`SELECT id, parent_id, name, kind, sort_order FROM transaction_category ORDER BY kind, sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +124,7 @@ func scanCategory(r rowScanner) (*Category, error) {
 		c        Category
 		parentID sql.NullInt64
 	)
-	if err := r.Scan(&c.ID, &parentID, &c.Name, &c.SortOrder); err != nil {
+	if err := r.Scan(&c.ID, &parentID, &c.Name, &c.Kind, &c.SortOrder); err != nil {
 		return nil, err
 	}
 	c.ParentID = fromNullInt64(parentID)

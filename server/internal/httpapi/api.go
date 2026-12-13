@@ -273,13 +273,17 @@ func toDTO(a store.Account, balance int64) accountDTO {
 	}
 }
 
-// parseDate 接受 "2006-01-02" 或 RFC3339，统一按 UTC 解释纯日期。
+// parseDate 接受 "2006-01-02" 或 RFC3339。
+//
+// 纯日期必须按**本地时区**解释：用户说「12-01」指的是本地 12 月 1 日，
+// 若按 UTC 零点解析，在东八区就变成了本地 08:00，当天 0–8 点的交易会被漏在区间外。
+// 返回的 time 保留本地时区，由存储层在查询时统一转 UTC。
 func parseDate(s string) (time.Time, error) {
 	if s == "" {
 		return time.Time{}, errors.New("日期不能为空")
 	}
-	if t, err := time.Parse("2006-01-02", s); err == nil {
-		return t.UTC(), nil
+	if t, err := time.ParseInLocation("2006-01-02", s, time.Local); err == nil {
+		return t, nil
 	}
 	t, err := time.Parse(time.RFC3339, s)
 	if err != nil {

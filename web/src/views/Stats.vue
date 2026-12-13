@@ -1,6 +1,6 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref, computed } from 'vue'
-import { api, yuan } from '../api.js'
+import { api, yuan, toLocalDate } from '../api.js'
 
 const from = ref(monthStart(0))
 const to = ref(monthEnd(0))
@@ -10,11 +10,11 @@ const error = ref('')
 
 function monthStart(offset) {
   const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth() + offset, 1).toISOString().slice(0, 10)
+  return toLocalDate(new Date(d.getFullYear(), d.getMonth() + offset, 1))
 }
 function monthEnd(offset) {
   const d = new Date()
-  return new Date(d.getFullYear(), d.getMonth() + offset + 1, 0).toISOString().slice(0, 10)
+  return toLocalDate(new Date(d.getFullYear(), d.getMonth() + offset + 1, 0))
 }
 
 const maxExpense = computed(() =>

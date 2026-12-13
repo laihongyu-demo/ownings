@@ -116,3 +116,35 @@ export const ACCOUNT_TYPES = [
 export function accountTypeLabel(v) {
   return ACCOUNT_TYPES.find((t) => t.value === v)?.label ?? v
 }
+
+// ---------- 时间处理 ----------
+//
+// 后端所有时间都是 RFC3339 的 UTC 字符串（带 Z）。界面必须转成本地时区显示，
+// 直接对字符串 slice 会显示 UTC，东八区就差 8 小时。
+//
+// 另一个坑：`new Date(...).toISOString().slice(0,10)` 会把本地日期转成 UTC 再截取，
+// 本地 12-01 00:00 会变成 11-30T16:00Z —— 得到的日期比实际早一天。
+// 所以「今天」「本月」这类本地日期一律用 toLocalDate 计算，不经过 toISOString。
+
+const pad = (n) => String(n).padStart(2, '0')
+
+// toLocalDate 把 Date 格式成本地时区的 YYYY-MM-DD。
+export function toLocalDate(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+// fmtDate 把后端的时间字符串格式成本地日期。
+export function fmtDate(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10)
+  return toLocalDate(d)
+}
+
+// fmtDateTime 把后端的时间字符串格式成本地「YYYY-MM-DD HH:mm」。
+export function fmtDateTime(iso) {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ')
+  return `${toLocalDate(d)} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}

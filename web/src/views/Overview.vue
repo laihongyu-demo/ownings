@@ -1,6 +1,6 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref, computed } from 'vue'
-import { api, yuan, accountTypeLabel, ACCOUNT_TYPES } from '../api.js'
+import { api, yuan, accountTypeLabel, ACCOUNT_TYPES, toLocalDate } from '../api.js'
 
 const accounts = ref([])
 const stats = ref(null)
@@ -11,7 +11,7 @@ const saving = ref(false)
 const form = ref({ name: '', type: 'debit', opening: '0.00', date: today() })
 
 function today() {
-  return new Date().toISOString().slice(0, 10)
+  return toLocalDate()
 }
 
 // 总资产 = 所有启用账户余额之和。信用卡负余额自然作为减项（需求 7.15）。
@@ -26,8 +26,8 @@ async function load() {
     const res = await api.listAccounts()
     accounts.value = res.accounts || []
     const now = new Date()
-    const from = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
-    const to = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10)
+    const from = toLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
+    const to = toLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
     stats.value = await api.stats({ from, to })
   } catch (e) {
     error.value = e.message

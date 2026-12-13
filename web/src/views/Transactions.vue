@@ -1,7 +1,7 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
-import { api, yuan, accountTypeLabel } from '../api.js'
+import { api, yuan, accountTypeLabel, toLocalDate, fmtDate } from '../api.js'
 
 const accounts = ref([])
 const transactions = ref([])
@@ -14,7 +14,7 @@ const form = ref({
   account_id: '',
   amount: '0.00',
   direction: 'expense',
-  occur_date: new Date().toISOString().slice(0, 10),
+  occur_date: toLocalDate(),
   merchant: '',
   memo: '',
 })
@@ -167,7 +167,7 @@ onMounted(load)
               >
             </p>
             <p class="mt-0.5 text-xs text-black/40">
-              {{ t.occur_date.slice(0, 10) }} · {{ accountName(t.account_id) }} ·
+              {{ fmtDate(t.occur_date) }} · {{ accountName(t.account_id) }} ·
               {{ directionLabel[t.direction] }}
             </p>
           </div>

@@ -1,6 +1,6 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref, computed } from 'vue'
-import { api, yuan, accountTypeLabel } from '../api.js'
+import { api, yuan, accountTypeLabel, toLocalDate } from '../api.js'
 
 // 移动端只读看板（需求 4.2：移动端看板简化）。
 // 刻意不提供任何编辑入口——移动端一期的职责是「看」，录入留给速录与打卡（M2）。
@@ -20,8 +20,8 @@ async function load() {
     const res = await api.listAccounts()
     accounts.value = res.accounts || []
     const now = new Date()
-    const from = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10)
-    const to = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10)
+    const from = toLocalDate(new Date(now.getFullYear(), now.getMonth(), 1))
+    const to = toLocalDate(new Date(now.getFullYear(), now.getMonth() + 1, 0))
     stats.value = await api.stats({ from, to })
   } catch (e) {
     error.value = e.message

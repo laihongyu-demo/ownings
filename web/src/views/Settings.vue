@@ -1,6 +1,6 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref } from 'vue'
-import { api } from '../api.js'
+import { api, fmtDateTime } from '../api.js'
 
 const session = ref(null)
 const devices = ref([])
@@ -53,7 +53,7 @@ async function revokeAll() {
 }
 
 function fmt(t) {
-  return t ? t.slice(0, 16).replace('T', ' ') : '—'
+  return fmtDateTime(t)
 }
 
 onMounted(loadDevices)

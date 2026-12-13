@@ -1,7 +1,7 @@
-<script setup>
+﻿<script setup>
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../api.js'
+import { api, fmtDate } from '../api.js'
 import { refreshAuth } from '../auth.js'
 
 const route = useRoute()
@@ -55,7 +55,7 @@ onMounted(() => {
       <div v-if="done" class="mt-4 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
         <p class="font-medium">配对成功</p>
         <p class="mt-1 text-xs">设备「{{ done.device.device_name }}」已登记，有效期至
-          {{ done.expires_at.slice(0, 10) }}。</p>
+          {{ fmtDate(done.expires_at) }}。</p>
         <button class="btn-primary mt-3" @click="router.push('/m')">进入移动看板 →</button>
       </div>
 
