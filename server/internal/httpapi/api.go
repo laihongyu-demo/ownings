@@ -46,6 +46,12 @@ func (a *API) Routes() http.Handler {
 		r.Post("/", a.createTemplate)
 		r.Delete("/{id}", a.deleteTemplate)
 	})
+	r.Route("/api/import", func(r chi.Router) {
+		r.Post("/preview", a.importPreview)
+		r.Post("/commit", a.importCommit)
+		r.Get("/files", a.listImportFiles)
+		r.Post("/files/{id}/revoke", a.revokeImport)
+	})
 	return r
 }
 
