@@ -6,7 +6,7 @@
 |---|---|---|---|
 | ① | modernc FTS5 中文检索 | 未开始 | [s01-fts5](s01-fts5/) |
 | ② | excelize 读真实账单 | 未开始 | [s02-bill-parse](s02-bill-parse/) |
-| ③ | embed + 局域网 + iPhone 拍照 | 进行中（本机部分已过，待所有者实测） | [s03-embed-lan](s03-embed-lan/) |
+| ③ | embed + 局域网 + iPhone 拍照 | ✅ **通过** | [s03-embed-lan](s03-embed-lan/) |
 | ④ | 银行 PDF 流水 | 未开始 | [s04-bank-pdf](s04-bank-pdf/) |
 
 ## 约定
