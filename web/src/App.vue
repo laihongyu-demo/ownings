@@ -1,15 +1,31 @@
 <script setup>
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { api } from './api.js'
 
 const route = useRoute()
 const title = computed(() => route.meta.title || 'Ownings')
+const authorized = ref(true)
+const checked = ref(false)
+
+onMounted(async () => {
+  try {
+    const s = await api.authState()
+    authorized.value = s.authorized
+  } catch {
+    // 状态接口本身出错时不阻塞页面，各页面会显示自己的错误
+    authorized.value = true
+  } finally {
+    checked.value = true
+  }
+})
 
 const nav = [
   { to: '/overview', label: '总览' },
   { to: '/transactions', label: '流水' },
   { to: '/import', label: '导入' },
   { to: '/stats', label: '统计' },
+  { to: '/settings', label: '设置' },
 ]
 </script>
 
@@ -34,6 +50,16 @@ const nav = [
         {{ item.label }}
       </RouterLink>
     </nav>
+
+    <!-- 未配对设备的引导：不能让用户只看到一堆 401 -->
+    <div
+      v-if="checked && !authorized"
+      class="mb-6 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-amber-200"
+    >
+      这台设备尚未配对，无法读取数据。
+      <RouterLink to="/pair" class="font-medium underline">输入配对码 →</RouterLink>
+      　配对码请在运行服务的电脑上「设置 → 手机配对」生成。
+    </div>
 
     <main class="flex-1">
       <RouterView />

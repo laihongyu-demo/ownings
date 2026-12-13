@@ -77,6 +77,15 @@ export const api = {
   // 回收站
   listTrash: () => request('/api/trash'),
   restoreTransaction: (id) => request(`/api/trash/${id}/restore`, { method: 'POST' }),
+
+  // 配对与设备
+  authState: () => request('/api/auth/state'),
+  createPairing: () => request('/api/pairing/session', { method: 'POST' }),
+  claimPairing: (payload) =>
+    request('/api/pairing/claim', { method: 'POST', body: JSON.stringify(payload) }),
+  listDevices: () => request('/api/devices'),
+  revokeDevice: (id) => request(`/api/devices/${id}`, { method: 'DELETE' }),
+  revokeAllDevices: () => request('/api/devices', { method: 'DELETE' }),
 }
 
 // 分 → 元，两位小数

@@ -7,6 +7,9 @@ import Overview from './views/Overview.vue'
 import Transactions from './views/Transactions.vue'
 import Import from './views/Import.vue'
 import Stats from './views/Stats.vue'
+import Settings from './views/Settings.vue'
+import Pair from './views/Pair.vue'
+import Mobile from './views/Mobile.vue'
 
 // 用 hash 路由而不是 history 模式：
 // 单二进制内置静态资源时，hash 路由不需要服务端做 SPA fallback，
@@ -19,6 +22,11 @@ const router = createRouter({
     { path: '/transactions', name: 'transactions', component: Transactions, meta: { title: '流水' } },
     { path: '/import', name: 'import', component: Import, meta: { title: '导入' } },
     { path: '/stats', name: 'stats', component: Stats, meta: { title: '统计' } },
+    { path: '/settings', name: 'settings', component: Settings, meta: { title: '设置' } },
+    // 扫码进来直接到配对页；#/pair?code=xxx
+    { path: '/pair', name: 'pair', component: Pair, meta: { title: '配对' } },
+    // 移动端只读看板（需求 6.1 移动端 /m）
+    { path: '/m', name: 'mobile', component: Mobile, meta: { title: '移动看板' } },
   ],
 })
 

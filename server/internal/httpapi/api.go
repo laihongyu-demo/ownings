@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/laihongyu-demo/ownings/server/internal/pairing"
 	"github.com/laihongyu-demo/ownings/server/internal/store"
 )
 
@@ -18,16 +19,32 @@ type API struct {
 	Store *store.Store
 	// Web 是前端静态资源的处理器；为 nil 时只提供 API。
 	Web http.Handler
+	// Pairing 管理局域网配对的短时配对码。
+	Pairing *pairing.Manager
 }
 
 // New 构造 API。
-func New(s *store.Store) *API { return &API{Store: s} }
+func New(s *store.Store) *API {
+	return &API{Store: s, Pairing: pairing.NewManager()}
+}
 
 // Routes 注册路由。
 func (a *API) Routes() http.Handler {
 	r := chi.NewRouter()
+	// L1 鉴权：本机放行，局域网需已配对设备（需求 7.17.1）。
+	r.Use(a.requireDevice)
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	r.Get("/api/auth/state", a.authState)
+	r.Route("/api/pairing", func(r chi.Router) {
+		r.Post("/session", a.createPairingSession)
+		r.Post("/claim", a.claimPairing)
+	})
+	r.Route("/api/devices", func(r chi.Router) {
+		r.Get("/", a.listDevices)
+		r.Delete("/", a.revokeAllDevices)
+		r.Delete("/{id}", a.revokeDevice)
 	})
 	r.Route("/api/accounts", func(r chi.Router) {
 		r.Get("/", a.listAccounts)
