@@ -57,6 +57,19 @@ func (a *API) Routes() http.Handler {
 		r.Post("/mark", a.dedupMark)
 		r.Delete("/mark/{id}", a.dedupUnmark)
 	})
+	r.Route("/api/categories", func(r chi.Router) {
+		r.Get("/", a.listCategories)
+		r.Post("/", a.createCategory)
+		r.Delete("/{id}", a.deleteCategory)
+	})
+	r.Route("/api/rules", func(r chi.Router) {
+		r.Get("/", a.listRules)
+		r.Post("/", a.createRule)
+		r.Delete("/{id}", a.deleteRule)
+	})
+	r.Post("/api/classify/apply", a.classifyApply)
+	r.Patch("/api/transactions/{id}/category", a.setTransactionCategory)
+	r.Get("/api/stats", a.statsSummary)
 	return r
 }
 
