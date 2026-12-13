@@ -123,7 +123,8 @@ go run ./server/cmd/ownings migrate down
 | `github.com/pquerna/otp` | TOTP 2FA | v1.5.0 |
 | `github.com/skip2/go-qrcode` | 配对二维码 | v0.0.0-20200617195104-da1b6568686e |
 | `github.com/disintegration/imaging` | 缩略图 | 待引入（M2） |
-| PDF 库 | 银行流水（spike ④ 后定） | **待验证，引入前需许可证核查** |
+| `golang.org/x/text` | GB18030 / GBK 解码（支付宝账单） | v0.43.0（ADR-0001） |
+| `github.com/ledongthuc/pdf` | PDF 文本提取（银行流水） | v0.0.0-20261209143936（ADR-0001，BSD-3，纯 Go） |
 
 **前端**：`vue`、`vue-router`、`vite`、`tailwindcss`、`echarts`、`zxing-wasm`；`pinyin-pro`（启用拼音搜索时追加）。
 
