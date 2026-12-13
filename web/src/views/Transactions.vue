@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref, computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { api, yuan, accountTypeLabel } from '../api.js'
 
 const accounts = ref([])
@@ -91,6 +92,14 @@ onMounted(load)
 <template>
   <div class="space-y-4">
     <p v-if="error" class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{{ error }}</p>
+
+    <p
+      v-if="!loading && accounts.length === 0"
+      class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800"
+    >
+      还没有账户，流水必须记在某个账户下。
+      <RouterLink to="/overview" class="font-medium underline">去总览创建账户 →</RouterLink>
+    </p>
 
     <!-- 快速记账 -->
     <section class="card">

@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import { RouterLink } from 'vue-router'
 import { api, yuan } from '../api.js'
 
 const accounts = ref([])
@@ -95,6 +96,15 @@ onMounted(load)
     <p v-if="error" class="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{{ error }}</p>
     <p v-if="message" class="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
       {{ message }}
+    </p>
+
+    <!-- 没有账户时，导入是走不下去的：必须明确指路，而不是让下拉框空着 -->
+    <p
+      v-if="!busy && accounts.length === 0"
+      class="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800"
+    >
+      还没有账户。账单必须归到某个账户下，先去创建一个：
+      <RouterLink to="/overview" class="font-medium underline">去总览创建账户 →</RouterLink>
     </p>
 
     <section class="card">

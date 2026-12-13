@@ -94,6 +94,16 @@ onMounted(load)
       </div>
     </section>
 
+    <!-- 空状态：账户是记账的前置条件，不能让用户自己去找入口 -->
+    <section v-if="!loading && accounts.length === 0 && !showForm" class="card text-center">
+      <p class="text-sm font-medium">还没有账户</p>
+      <p class="mx-auto mt-1 max-w-md text-xs leading-relaxed text-black/50">
+        账户是记账的起点——账单导入、流水、统计都挂在账户上。
+        先建一个（比如「支付宝」「招商储蓄卡」），再导入账单。
+      </p>
+      <button class="btn-primary mt-4" @click="showForm = true">创建第一个账户</button>
+    </section>
+
     <!-- 新建账户 -->
     <section v-if="showForm" class="card">
       <h2 class="mb-3 text-sm font-medium">新建账户</h2>
