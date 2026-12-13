@@ -21,6 +21,7 @@ import (
 	"github.com/laihongyu-demo/ownings/server/internal/httpapi"
 	"github.com/laihongyu-demo/ownings/server/internal/migrate"
 	"github.com/laihongyu-demo/ownings/server/internal/store"
+	"github.com/laihongyu-demo/ownings/web"
 )
 
 func main() {
@@ -174,6 +175,7 @@ func cmdServe(args []string) error {
 	}
 
 	api := httpapi.New(store.New(database))
+	api.Web = web.Handler()
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           api.Routes(),

@@ -99,6 +99,10 @@ go run ./server/cmd/ownings migrate up
 go run ./server/cmd/ownings migrate down
 ```
 
+> `web/dist` 是**有意提交**的构建产物：`go:embed` 在编译期需要它存在，这样 `go build`
+> 不依赖 Node 工具链，CI 四件套也不用先装 npm。改前端后必须重新 `npm run build`
+> 并把 `web/dist` 一起提交，否则 exe 里跑的还是旧界面。
+
 ## 5. 代码风格
 
 - **`gofmt` 强制**：提交前 `gofmt -l $(git ls-files '*.go')` 必须零输出。不要用 `gofmt -l .`——模块缓存在仓库内 `.devcache/`，`gofmt` 会递归进去把第三方源码列出来，产生假失败。

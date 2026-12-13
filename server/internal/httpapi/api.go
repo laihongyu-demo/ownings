@@ -16,6 +16,8 @@ import (
 // API 持有依赖。
 type API struct {
 	Store *store.Store
+	// Web 是前端静态资源的处理器；为 nil 时只提供 API。
+	Web http.Handler
 }
 
 // New 构造 API。
@@ -80,6 +82,11 @@ func (a *API) Routes() http.Handler {
 	r.Post("/api/classify/apply", a.classifyApply)
 	r.Patch("/api/transactions/{id}/category", a.setTransactionCategory)
 	r.Get("/api/stats", a.statsSummary)
+
+	// 静态资源兜底：必须放在所有 API 路由之后。
+	if a.Web != nil {
+		r.Handle("/*", a.Web)
+	}
 	return r
 }
 

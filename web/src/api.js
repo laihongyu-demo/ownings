@@ -1,0 +1,101 @@
+// 极简 API 客户端。
+//
+// 约定：后端所有金额字段以 _cents 结尾、单位是「分」；
+// 本文件统一在展示层转成元，避免每个组件各写一遍除法。
+// 后端错误统一返回 { error: "..." }，这里抛出带该文案的 Error。
+
+const BASE = ''
+
+async function request(path, options = {}) {
+  const res = await fetch(BASE + path, {
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...(options.headers || {}) },
+    ...options,
+  })
+
+  if (res.status === 204) return null
+
+  const text = await res.text()
+  let body = null
+  if (text) {
+    try {
+      body = JSON.parse(text)
+    } catch {
+      body = { error: text }
+    }
+  }
+
+  if (!res.ok) {
+    const msg = (body && body.error) || `请求失败（HTTP ${res.status}）`
+    throw new Error(msg)
+  }
+  return body
+}
+
+export const api = {
+  // 账户
+  listAccounts: () => request('/api/accounts'),
+  createAccount: (payload) => request('/api/accounts', { method: 'POST', body: JSON.stringify(payload) }),
+  balanceAsOf: (id, asOf) =>
+    request(`/api/accounts/${id}/balance${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`),
+  deactivate: (id) => request(`/api/accounts/${id}/deactivate`, { method: 'POST' }),
+  activate: (id) => request(`/api/accounts/${id}/activate`, { method: 'POST' }),
+  reconcile: (id, payload) =>
+    request(`/api/accounts/${id}/reconcile`, { method: 'POST', body: JSON.stringify(payload) }),
+
+  // 流水
+  listTransactions: (params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') q.set(k, v)
+    })
+    const qs = q.toString()
+    return request(`/api/transactions${qs ? `?${qs}` : ''}`)
+  },
+  createTransaction: (payload) =>
+    request('/api/transactions', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
+
+  // 统计
+  stats: (params = {}) => {
+    const q = new URLSearchParams()
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') q.set(k, v)
+    })
+    const qs = q.toString()
+    return request(`/api/stats${qs ? `?${qs}` : ''}`)
+  },
+
+  // 分类
+  listCategories: () => request('/api/categories'),
+  listRules: () => request('/api/rules'),
+  applyRules: () => request('/api/classify/apply', { method: 'POST' }),
+
+  // 导入
+  listImportFiles: () => request('/api/import/files'),
+  undoImport: (id) => request(`/api/import/files/${id}/revoke`, { method: 'POST' }),
+
+  // 回收站
+  listTrash: () => request('/api/trash'),
+  restoreTransaction: (id) => request(`/api/trash/${id}/restore`, { method: 'POST' }),
+}
+
+// 分 → 元，两位小数
+export function yuan(cents) {
+  if (cents === null || cents === undefined) return '—'
+  const sign = cents < 0 ? '-' : ''
+  const v = Math.abs(cents)
+  return `${sign}${(v / 100).toFixed(2)}`
+}
+
+export const ACCOUNT_TYPES = [
+  { value: 'cash', label: '现金' },
+  { value: 'debit', label: '储蓄卡' },
+  { value: 'credit_card', label: '信用卡' },
+  { value: 'alipay', label: '支付宝' },
+  { value: 'wechat', label: '微信' },
+  { value: 'investment', label: '投资' },
+]
+
+export function accountTypeLabel(v) {
+  return ACCOUNT_TYPES.find((t) => t.value === v)?.label ?? v
+}
