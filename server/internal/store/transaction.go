@@ -257,11 +257,12 @@ func (s *Store) CreateRefund(in RefundInput) (*Transaction, error) {
 	now := time.Now().UTC().Format(timeLayout)
 	res, err := s.db.Exec(
 		`INSERT INTO "transaction"
-		   (owner_id, account_id, occur_date, amount, direction, refund_of, merchant, memo,
-		    source, is_recurring, is_capital_expense, created_at)
-		 VALUES (1, ?, ?, ?, 'income', ?, ?, ?, 'manual', 0, 0, ?)`,
+		   (owner_id, account_id, occur_date, amount, direction, refund_of, merchant,
+		    raw_description, raw_category, memo, source, is_recurring, is_capital_expense, created_at)
+		 VALUES (1, ?, ?, ?, 'income', ?, ?, ?, ?, ?, 'manual', 0, 0, ?)`,
 		orig.AccountID, in.OccurDate.UTC().Format(timeLayout), in.Amount, orig.ID,
-		orig.Merchant, strings.TrimSpace(in.Memo), now,
+		orig.Merchant, orig.RawDescription, orig.RawCategory,
+		strings.TrimSpace(in.Memo), now,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("写入退款失败: %w", err)

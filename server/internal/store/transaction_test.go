@@ -348,7 +348,7 @@ func TestCreateRefund_LinkedAndNetsOut(t *testing.T) {
 	food, _ := s.CreateCategory("T_退款餐饮", nil, "expense")
 
 	day := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
-	txID := insertNamedTx(t, d, acc.ID, day, 10000, "expense", "餐厅", "")
+	txID := insertNamedTx(t, d, acc.ID, day, 10000, "expense", "淘宝闪购", "肯德基宅急送外卖订单")
 	if err := s.SetTransactionCategory(txID, food.ID, ""); err != nil {
 		t.Fatalf("归类失败: %v", err)
 	}
@@ -367,6 +367,13 @@ func TestCreateRefund_LinkedAndNetsOut(t *testing.T) {
 	}
 	if refund.AccountID != acc.ID {
 		t.Errorf("退款应回到原账户，实际 %d", refund.AccountID)
+	}
+	// 退款单要带上原支出的描述，否则流水里看起来不是同一笔
+	if refund.RawDescription != "肯德基宅急送外卖订单" {
+		t.Errorf("退款应复制原支出的 raw_description，实际 %q", refund.RawDescription)
+	}
+	if refund.Merchant != "淘宝闪购" {
+		t.Errorf("退款应复制商户名，实际 %q", refund.Merchant)
 	}
 
 	// 余额：退回 30 元
