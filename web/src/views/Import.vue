@@ -1,14 +1,18 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, computed, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, yuan, fmtDate, fmtDateTime } from '../api.js'
 
 const accounts = ref([])
+const groups = ref([])
 const files = ref([])
 const fileInput = ref(null)
 const chosen = ref(null)
 const preview = ref(null)
-const targetAccount = ref('')
+// 目标是账户组（group:<id>，按规则分流到子账户）或单个账户（account:<id>）
+const target = ref('')
+const rules = ref([])
+const newRule = ref({ keyword: '', target_account_id: '', priority: 10 })
 const busy = ref(false)
 // initialLoading 区分「首次加载中」与「确实没有账户」：
 // accounts 初始是空数组，若直接用它判断空状态，首帧会闪一下「还没有账户」。
@@ -22,18 +26,67 @@ function reset() {
   if (fileInput.value) fileInput.value.value = ''
 }
 
+const selectedGroupId = computed(() =>
+  target.value.startsWith('group:') ? Number(target.value.slice('group:'.length)) : 0,
+)
+const selectedGroup = computed(() => groups.value.find((g) => g.id === selectedGroupId.value))
+const groupAccounts = computed(() =>
+  accounts.value.filter((a) => a.group_id === selectedGroupId.value),
+)
+
 async function load() {
   try {
-    const [accRes, fileRes] = await Promise.all([api.listAccounts(), api.listImportFiles()])
+    const [accRes, groupRes, fileRes] = await Promise.all([
+      api.listAccounts(),
+      api.listAccountGroups(),
+      api.listImportFiles(),
+    ])
     accounts.value = accRes.accounts || []
+    groups.value = groupRes.groups || []
     files.value = fileRes.files || []
-    if (!targetAccount.value) {
-      targetAccount.value = accounts.value.find((a) => a.is_active)?.id ?? ''
+    if (!target.value) {
+      const first = accounts.value.find((a) => a.is_active)
+      target.value = first ? `account:${first.id}` : ''
     }
   } catch (e) {
     error.value = e.message
   } finally {
     initialLoading.value = false
+  }
+}
+
+// 切换到账户组时加载分流规则
+watch(selectedGroupId, async (gid) => {
+  rules.value = []
+  if (!gid) return
+  try {
+    rules.value = (await api.listAccountMapRules(gid)).rules || []
+  } catch (e) {
+    error.value = e.message
+  }
+})
+
+async function addRule() {
+  if (!selectedGroupId.value || !newRule.value.keyword.trim() || !newRule.value.target_account_id) return
+  try {
+    await api.createAccountMapRule(selectedGroupId.value, {
+      keyword: newRule.value.keyword.trim(),
+      target_account_id: Number(newRule.value.target_account_id),
+      priority: Number(newRule.value.priority) || 0,
+    })
+    newRule.value.keyword = ''
+    rules.value = (await api.listAccountMapRules(selectedGroupId.value)).rules || []
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function removeRule(rule) {
+  try {
+    await api.deleteAccountMapRule(rule.id)
+    rules.value = (await api.listAccountMapRules(selectedGroupId.value)).rules || []
+  } catch (e) {
+    error.value = e.message
   }
 }
 
@@ -47,7 +100,8 @@ async function doPreview(ev) {
   try {
     const fd = new FormData()
     fd.append('file', file)
-    const res = await fetch('/api/import/preview', { method: 'POST', body: fd })
+    const qs = selectedGroupId.value ? `?group_id=${selectedGroupId.value}` : ''
+    const res = await fetch(`/api/import/preview${qs}`, { method: 'POST', body: fd })
     const body = await res.json()
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`)
     preview.value = body
@@ -60,13 +114,16 @@ async function doPreview(ev) {
 }
 
 async function doCommit() {
-  if (!chosen.value || !targetAccount.value) return
+  if (!chosen.value || !target.value) return
   busy.value = true
   error.value = ''
   try {
     const fd = new FormData()
     fd.append('file', chosen.value)
-    const res = await fetch(`/api/import/commit?account_id=${targetAccount.value}`, {
+    const qs = selectedGroupId.value
+      ? `group_id=${selectedGroupId.value}`
+      : `account_id=${target.value.slice('account:'.length)}`
+    const res = await fetch(`/api/import/commit?${qs}`, {
       method: 'POST',
       body: fd,
     })
@@ -130,12 +187,61 @@ onMounted(load)
           />
         </div>
         <div>
-          <label class="label">计入账户</label>
-          <select v-model="targetAccount" class="input">
-            <option v-for="a in accounts.filter((x) => x.is_active)" :key="a.id" :value="a.id">
-              {{ a.name }}
-            </option>
+          <label class="label">导入到</label>
+          <select v-model="target" class="input">
+            <optgroup v-if="groups.length" label="按账户组导入（按规则分流到子账户）">
+              <option v-for="g in groups" :key="'g' + g.id" :value="'group:' + g.id">
+                {{ g.name }}
+              </option>
+            </optgroup>
+            <optgroup label="按单个账户导入">
+              <option
+                v-for="a in accounts.filter((x) => x.is_active)"
+                :key="'a' + a.id"
+                :value="'account:' + a.id"
+              >
+                {{ a.name }}
+              </option>
+            </optgroup>
           </select>
+        </div>
+      </div>
+
+      <!-- 账户组分流：默认账户与规则 -->
+      <div v-if="selectedGroup" class="mt-3 rounded-xl bg-black/[0.03] p-3 text-xs">
+        <p class="text-black/60">
+          <span class="font-medium">{{ selectedGroup.name }}</span>
+          · 未命中规则的记录落到默认账户
+          <span v-if="selectedGroup.default_account_id" class="text-black/80">
+            「{{ accounts.find((a) => a.id === selectedGroup.default_account_id)?.name || '#' + selectedGroup.default_account_id }}」
+          </span>
+          <span v-else class="text-rose-600">（尚未设置，无法导入）</span>
+        </p>
+        <p class="mt-1 text-black/40">默认账户在「总览 → 管理分组 → 编辑分组」里设置。</p>
+
+        <ul v-if="rules.length" class="mt-2 space-y-1">
+          <li v-for="rule in rules" :key="rule.id" class="flex items-center justify-between">
+            <span>
+              含「<span class="font-medium">{{ rule.keyword }}</span>」→
+              {{ accounts.find((a) => a.id === rule.target_account_id)?.name || '#' + rule.target_account_id }}
+              <span class="text-black/30">（优先级 {{ rule.priority }}）</span>
+            </span>
+            <button class="text-black/30 hover:text-rose-600" @click="removeRule(rule)">删除</button>
+          </li>
+        </ul>
+        <div class="mt-2 flex flex-wrap items-end gap-2">
+          <div class="flex-1">
+            <label class="label">关键词（商品名或商户包含）</label>
+            <input v-model="newRule.keyword" class="input !py-1 text-xs" placeholder="如：余额宝 / 花呗" @keyup.enter="addRule" />
+          </div>
+          <div>
+            <label class="label">落到账户</label>
+            <select v-model="newRule.target_account_id" class="input !py-1 text-xs" style="width: 9rem">
+              <option value="">选择…</option>
+              <option v-for="a in groupAccounts" :key="a.id" :value="a.id">{{ a.name }}</option>
+            </select>
+          </div>
+          <button class="btn-primary !px-3 !py-1" @click="addRule">添加规则</button>
         </div>
       </div>
 
@@ -159,6 +265,13 @@ onMounted(load)
           未入库：交易关闭 {{ preview.stats.closed }} 笔、状态未知 {{ preview.stats.unknown_status }} 笔
           —— 这些行没有实质支出，不计入账目。
         </p>
+
+        <div v-if="preview.routing?.length" class="mt-2 rounded-lg bg-white/70 px-3 py-2 text-xs">
+          <span class="text-black/50">分流预览：</span>
+          <span v-for="r in preview.routing" :key="r.account_id" class="mr-3">
+            {{ r.account_name }} {{ r.count }} 笔
+          </span>
+        </div>
 
         <details v-if="preview.skipped_rows?.length" class="mt-2 text-xs">
           <summary class="cursor-pointer text-black/40">查看被跳过的行</summary>

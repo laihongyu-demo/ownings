@@ -187,6 +187,20 @@ async function removeGroup(g) {
   }
 }
 
+// 分组默认账户：按组导入时未命中分流规则的记录落到这里
+async function setGroupDefault(g, accountId) {
+  try {
+    if (accountId) {
+      await api.updateAccountGroup(g.id, { default_account_id: Number(accountId) })
+    } else {
+      await api.updateAccountGroup(g.id, { clear_default: true })
+    }
+    await load()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -314,13 +328,28 @@ onMounted(load)
             添加
           </button>
         </div>
-        <ul v-if="groups.length" class="mt-3 flex flex-wrap gap-2">
+        <ul v-if="groups.length" class="mt-3 divide-y divide-black/5">
           <li
             v-for="g in groups"
             :key="g.id"
-            class="group flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs ring-1 ring-black/5"
+            class="flex flex-wrap items-center gap-2 py-2 text-xs"
           >
-            {{ g.name }}
+            <span class="min-w-20 font-medium">{{ g.name }}</span>
+            <select
+              :value="g.default_account_id || ''"
+              class="input !py-1 text-xs"
+              style="width: 11rem"
+              @change="setGroupDefault(g, $event.target.value)"
+            >
+              <option value="">默认账户：未设置</option>
+              <option
+                v-for="a in accounts.filter((x) => x.group_id === g.id)"
+                :key="a.id"
+                :value="a.id"
+              >
+                {{ a.name }}
+              </option>
+            </select>
             <button
               class="text-black/20 opacity-0 transition group-hover:opacity-100 hover:text-rose-600"
               @click="removeGroup(g)"

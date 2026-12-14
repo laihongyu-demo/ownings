@@ -51,7 +51,10 @@ func (a *API) Routes() http.Handler {
 		r.Post("/", a.createAccountGroup)
 		r.Patch("/{id}", a.updateAccountGroup)
 		r.Delete("/{id}", a.deleteAccountGroup)
+		r.Get("/{id}/rules", a.listAccountMapRules)
+		r.Post("/{id}/rules", a.createAccountMapRule)
 	})
+	r.Delete("/api/account-map-rules/{id}", a.deleteAccountMapRule)
 	r.Route("/api/accounts", func(r chi.Router) {
 		r.Get("/", a.listAccounts)
 		r.Post("/", a.createAccount)

@@ -13,10 +13,11 @@ import (
 // 分组只是展示与汇总维度：每个账户仍然独立持有余额，
 // 组内转账在合计里自动抵消，不需要任何特殊处理。
 type AccountGroup struct {
-	ID        int64
-	Name      string
-	Kind      string // platform | bank | custom
-	SortOrder int64
+	ID               int64
+	Name             string
+	Kind             string // platform | bank | custom
+	SortOrder        int64
+	DefaultAccountID *int64 // 导入时未命中规则的记录落到这里（09 文档 5.4）
 }
 
 // CreateAccountGroup 新建分组。
@@ -52,7 +53,7 @@ func (s *Store) CreateAccountGroup(name, kind string) (*AccountGroup, error) {
 // GetAccountGroup 按 ID 取分组。
 func (s *Store) GetAccountGroup(id int64) (*AccountGroup, error) {
 	row := s.db.QueryRow(
-		`SELECT id, name, kind, sort_order FROM account_group WHERE id = ?`, id)
+		`SELECT id, name, kind, sort_order, default_account_id FROM account_group WHERE id = ?`, id)
 	g, err := scanAccountGroup(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -63,7 +64,7 @@ func (s *Store) GetAccountGroup(id int64) (*AccountGroup, error) {
 // ListAccountGroups 返回全部分组。
 func (s *Store) ListAccountGroups() ([]AccountGroup, error) {
 	rows, err := s.db.Query(
-		`SELECT id, name, kind, sort_order FROM account_group ORDER BY sort_order, id`)
+		`SELECT id, name, kind, sort_order, default_account_id FROM account_group ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -159,8 +160,10 @@ func (s *Store) SetAccountGroup(accountID int64, groupID *int64) error {
 
 func scanAccountGroup(r rowScanner) (*AccountGroup, error) {
 	var g AccountGroup
-	if err := r.Scan(&g.ID, &g.Name, &g.Kind, &g.SortOrder); err != nil {
+	var def sql.NullInt64
+	if err := r.Scan(&g.ID, &g.Name, &g.Kind, &g.SortOrder, &def); err != nil {
 		return nil, err
 	}
+	g.DefaultAccountID = fromNullInt64(def)
 	return &g, nil
 }

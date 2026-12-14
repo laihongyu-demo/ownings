@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/laihongyu-demo/ownings/server/internal/adapter"
+	"github.com/laihongyu-demo/ownings/server/internal/store"
 )
 
 // maxUploadBytes 是单个账单文件的上限（需求 10 章：附件单文件默认 ≤20MB）。
@@ -38,6 +39,8 @@ type importPreviewDTO struct {
 	// AlreadyImported 非空表示该文件此前已导入过。
 	AlreadyImported string   `json:"already_imported,omitempty"`
 	Warnings        []string `json:"warnings,omitempty"`
+	// Routing 是按账户组分流后的统计（仅在请求带 group_id 时返回）
+	Routing []routeSummary `json:"routing,omitempty"`
 }
 
 type importRecordDTO struct {
@@ -114,6 +117,41 @@ func (a *API) importPreview(w http.ResponseWriter, r *http.Request) {
 		dto.Unsaid = append(dto.Unsaid, importSkipDTO{Line: s.Line, Reason: s.Reason, Preview: s.Preview})
 	}
 
+	// 按账户组分流预览：让用户在提交前看到每行落到哪个子账户
+	if raw := r.URL.Query().Get("group_id"); raw != "" {
+		groupID, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || groupID <= 0 {
+			writeError(w, http.StatusBadRequest, "group_id 非法")
+			return
+		}
+		targets, err := a.Store.RouteGroupRecords(groupID, parsed.Records)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		members, err := a.Store.GroupAccounts(groupID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		names := map[int64]string{}
+		for _, m := range members {
+			names[m.ID] = m.Name
+		}
+		counts := map[int64]int{}
+		for _, id := range targets {
+			counts[id]++
+		}
+		for _, m := range members {
+			if counts[m.ID] == 0 {
+				continue
+			}
+			dto.Routing = append(dto.Routing, routeSummary{
+				AccountID: m.ID, AccountName: names[m.ID], Count: counts[m.ID],
+			})
+		}
+	}
+
 	// 整文件防重导：提前告知，避免用户走完预览再被拒。
 	if f, err := a.Store.FindImportByHash(dto.FileHash); err == nil {
 		dto.AlreadyImported = fmt.Sprintf("该文件已于 %s 导入过（批次 #%d）",
@@ -134,9 +172,13 @@ func (a *API) importCommit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	accountID, err := strconv.ParseInt(r.URL.Query().Get("account_id"), 10, 64)
-	if err != nil || accountID <= 0 {
-		writeError(w, http.StatusBadRequest, "account_id 必填且必须是正整数")
+	accountID, accErr := strconv.ParseInt(r.URL.Query().Get("account_id"), 10, 64)
+	groupID, grpErr := strconv.ParseInt(r.URL.Query().Get("group_id"), 10, 64)
+	byGroup := grpErr == nil && groupID > 0
+	if byGroup {
+		// 按账户组导入：每行按分流规则落到不同子账户
+	} else if accErr != nil || accountID <= 0 {
+		writeError(w, http.StatusBadRequest, "需要 account_id 或 group_id")
 		return
 	}
 
@@ -151,10 +193,24 @@ func (a *API) importCommit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := a.Store.CommitImport(parsed.AdapterID, hashBytes(data), accountID, parsed.Records)
-	if err != nil {
-		writeStoreError(w, err)
-		return
+	var result *store.Imported
+	if byGroup {
+		targets, err := a.Store.RouteGroupRecords(groupID, parsed.Records)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		result, err = a.Store.CommitImportRouted(parsed.AdapterID, hashBytes(data), targets, parsed.Records)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
+	} else {
+		result, err = a.Store.CommitImport(parsed.AdapterID, hashBytes(data), accountID, parsed.Records)
+		if err != nil {
+			writeStoreError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"import_file_id": result.ImportFileID,

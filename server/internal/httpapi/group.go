@@ -8,14 +8,18 @@ import (
 )
 
 type accountGroupDTO struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	SortOrder int64  `json:"sort_order"`
+	ID               int64  `json:"id"`
+	Name             string `json:"name"`
+	Kind             string `json:"kind"`
+	SortOrder        int64  `json:"sort_order"`
+	DefaultAccountID *int64 `json:"default_account_id,omitempty"`
 }
 
 func toAccountGroupDTO(g store.AccountGroup) accountGroupDTO {
-	return accountGroupDTO{ID: g.ID, Name: g.Name, Kind: g.Kind, SortOrder: g.SortOrder}
+	return accountGroupDTO{
+		ID: g.ID, Name: g.Name, Kind: g.Kind, SortOrder: g.SortOrder,
+		DefaultAccountID: g.DefaultAccountID,
+	}
 }
 
 func (a *API) listAccountGroups(w http.ResponseWriter, _ *http.Request) {
@@ -51,8 +55,10 @@ func (a *API) createAccountGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateAccountGroupRequest struct {
-	Name *string `json:"name"`
-	Kind *string `json:"kind"`
+	Name             *string `json:"name"`
+	Kind             *string `json:"kind"`
+	DefaultAccountID *int64  `json:"default_account_id"`
+	ClearDefault     bool    `json:"clear_default"`
 }
 
 func (a *API) updateAccountGroup(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +76,19 @@ func (a *API) updateAccountGroup(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeStoreError(w, err)
 		return
+	}
+	if req.ClearDefault {
+		if err := a.Store.SetGroupDefaultAccount(id, nil); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		g, _ = a.Store.GetAccountGroup(id)
+	} else if req.DefaultAccountID != nil {
+		if err := a.Store.SetGroupDefaultAccount(id, req.DefaultAccountID); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+		g, _ = a.Store.GetAccountGroup(id)
 	}
 	writeJSON(w, http.StatusOK, toAccountGroupDTO(*g))
 }

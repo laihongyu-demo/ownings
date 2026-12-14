@@ -83,11 +83,31 @@ func (s *Store) ListImportFiles() ([]ImportFile, error) {
 // 幂等性靠 transaction.external_id 的唯一索引（ADR-0007）：
 // 同一平台重复导入时，重复行被 INSERT OR IGNORE 丢弃并计入 Duplicated。
 func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, records []adapter.Record) (*Imported, error) {
+	ids := make([]int64, len(records))
+	for i := range ids {
+		ids[i] = accountID
+	}
+	return s.CommitImportRouted(adapterID, fileHash, ids, records)
+}
+
+// CommitImportRouted 与 CommitImport 相同，但每条记录可落到不同账户（账户组分流）。
+// accountIDs 与 records 一一对应。
+func (s *Store) CommitImportRouted(adapterID, fileHash string, accountIDs []int64, records []adapter.Record) (*Imported, error) {
 	if len(records) == 0 {
 		return nil, fmt.Errorf("%w: 没有可导入的记录", ErrInvalid)
 	}
-	if err := s.requireActiveAccount(accountID); err != nil {
-		return nil, err
+	if len(accountIDs) != len(records) {
+		return nil, fmt.Errorf("%w: 账户数与记录数不一致", ErrInvalid)
+	}
+	checked := map[int64]bool{}
+	for _, id := range accountIDs {
+		if checked[id] {
+			continue
+		}
+		checked[id] = true
+		if err := s.requireActiveAccount(id); err != nil {
+			return nil, err
+		}
 	}
 
 	// 整文件防重导：同一哈希已导入过就直接拒绝（需求 7.1.3）。
@@ -132,7 +152,8 @@ func (s *Store) CommitImport(adapterID, fileHash string, accountID int64, record
 	}
 	defer func() { _ = insertStmt.Close() }()
 
-	for _, r := range records {
+	for i, r := range records {
+		accountID := accountIDs[i]
 		// 交易号已存在？被撤销过的直接「复活」，否则算重复跳过。
 		// 复活时用本次解析结果刷新平台字段，这样补列（如 V0007 的 raw_category）
 		// 可以通过「撤销 + 重导」回填到历史数据上。

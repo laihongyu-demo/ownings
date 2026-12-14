@@ -53,6 +53,13 @@ export const api = {
   updateAccountGroup: (id, payload) =>
     request(`/api/account-groups/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteAccountGroup: (id) => request(`/api/account-groups/${id}`, { method: 'DELETE' }),
+  listAccountMapRules: (groupId) => request(`/api/account-groups/${groupId}/rules`),
+  createAccountMapRule: (groupId, payload) =>
+    request(`/api/account-groups/${groupId}/rules`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAccountMapRule: (id) => request(`/api/account-map-rules/${id}`, { method: 'DELETE' }),
 
   balanceAsOf: (id, asOf) =>
     request(`/api/accounts/${id}/balance${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`),
