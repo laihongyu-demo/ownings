@@ -93,6 +93,12 @@ func (a *API) Routes() http.Handler {
 		r.Post("/", a.createTag)
 		r.Delete("/{id}", a.deleteTag)
 	})
+	r.Route("/api/reminders", func(r chi.Router) {
+		r.Get("/", a.listReminders)
+		r.Post("/{id}/status", a.setReminderStatus)
+	})
+	r.Get("/api/config/repayment-remind-days", a.getRepaymentConfig)
+	r.Put("/api/config/repayment-remind-days", a.setRepaymentConfig)
 	r.Put("/api/transactions/{id}/tags", a.setTransactionTags)
 	r.Route("/api/import", func(r chi.Router) {
 		r.Post("/preview", a.importPreview)
@@ -137,6 +143,8 @@ type accountDTO struct {
 	OpeningDate    string `json:"opening_date"`
 	Description    string `json:"description"`
 	GroupID        *int64 `json:"group_id,omitempty"`
+	BillingDay     *int   `json:"billing_day,omitempty"`
+	DueDay         *int   `json:"due_day,omitempty"`
 	IsActive       bool   `json:"is_active"`
 	Balance        int64  `json:"balance_cents"`
 }
@@ -167,6 +175,8 @@ type createAccountRequest struct {
 	OpeningDate    string `json:"opening_date"`
 	Description    string `json:"description"`
 	GroupID        *int64 `json:"group_id"`
+	BillingDay     *int   `json:"billing_day"`
+	DueDay         *int   `json:"due_day"`
 }
 
 func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +190,13 @@ func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// 0 视为「未设置账期」
+	if req.BillingDay != nil && *req.BillingDay == 0 {
+		req.BillingDay = nil
+	}
+	if req.DueDay != nil && *req.DueDay == 0 {
+		req.DueDay = nil
+	}
 	acc, err := a.Store.CreateAccount(store.CreateAccountInput{
 		Name:           req.Name,
 		Type:           store.AccountType(req.Type),
@@ -187,6 +204,8 @@ func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
 		OpeningDate:    openingDate,
 		Description:    req.Description,
 		GroupID:        req.GroupID,
+		BillingDay:     req.BillingDay,
+		DueDay:         req.DueDay,
 	})
 	if err != nil {
 		writeStoreError(w, err)
@@ -295,6 +314,8 @@ func toDTO(a store.Account, balance int64) accountDTO {
 		OpeningDate:    a.OpeningDate.Format("2006-01-02"),
 		Description:    a.Description,
 		GroupID:        a.GroupID,
+		BillingDay:     a.BillingDay,
+		DueDay:         a.DueDay,
 		IsActive:       a.IsActive,
 		Balance:        balance,
 	}
@@ -306,6 +327,8 @@ type updateAccountRequest struct {
 	Description *string `json:"description"`
 	GroupID     *int64  `json:"group_id"`
 	ClearGroup  bool    `json:"clear_group"`
+	BillingDay  *int    `json:"billing_day"`
+	DueDay      *int    `json:"due_day"`
 }
 
 // updateAccount 编辑账户名称、类型与描述。
@@ -324,6 +347,7 @@ func (a *API) updateAccount(w http.ResponseWriter, r *http.Request) {
 	in := store.UpdateAccountInput{
 		Name: req.Name, Description: req.Description,
 		GroupID: req.GroupID, ClearGroup: req.ClearGroup,
+		BillingDay: req.BillingDay, DueDay: req.DueDay,
 	}
 	if req.Type != nil {
 		t := store.AccountType(*req.Type)

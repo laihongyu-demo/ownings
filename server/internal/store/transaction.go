@@ -591,6 +591,14 @@ func nullInt64(p *int64) any {
 	return *p
 }
 
+// nullInt 把 *int 转成可写库的 NULL/值。
+func nullInt(p *int) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
 func fromNullInt64(v sql.NullInt64) *int64 {
 	if !v.Valid {
 		return nil

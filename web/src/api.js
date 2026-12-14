@@ -128,6 +128,20 @@ export const api = {
       body: JSON.stringify({ tag_ids: tagIds }),
     }),
 
+  // 提醒与还款提醒配置
+  listReminders: (status = 'pending') => request(`/api/reminders?status=${status}`),
+  setReminderStatus: (id, status) =>
+    request(`/api/reminders/${id}/status`, {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    }),
+  getRepaymentConfig: () => request('/api/config/repayment-remind-days'),
+  setRepaymentConfig: (days) =>
+    request('/api/config/repayment-remind-days', {
+      method: 'PUT',
+      body: JSON.stringify({ days }),
+    }),
+
   // 导入
   listImportFiles: () => request('/api/import/files'),
   undoImport: (id) => request(`/api/import/files/${id}/revoke`, { method: 'POST' }),

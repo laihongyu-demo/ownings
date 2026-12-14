@@ -9,7 +9,10 @@ const loading = ref(true)
 const error = ref('')
 const showForm = ref(false)
 const saving = ref(false)
-const form = ref({ name: '', type: 'debit', opening: '0.00', date: toLocalDate(), group_id: '' })
+const form = ref({
+  name: '', type: 'debit', opening: '0.00', date: toLocalDate(), group_id: '',
+  billing_day: '', due_day: '',
+})
 // 编辑中的账户（null 表示没有在编辑）
 const editing = ref(null)
 // 分组管理
@@ -84,8 +87,13 @@ async function submit() {
       opening_balance_cents: cents,
       opening_date: form.value.date,
       group_id: form.value.group_id ? Number(form.value.group_id) : null,
+      billing_day: form.value.billing_day ? Number(form.value.billing_day) : 0,
+      due_day: form.value.due_day ? Number(form.value.due_day) : 0,
     })
-    form.value = { name: '', type: 'debit', opening: '0.00', date: toLocalDate(), group_id: '' }
+    form.value = {
+      name: '', type: 'debit', opening: '0.00', date: toLocalDate(), group_id: '',
+      billing_day: '', due_day: '',
+    }
     showForm.value = false
     await load()
   } catch (e) {
@@ -100,6 +108,8 @@ function startEdit(a) {
     id: a.id, name: a.name, type: a.type,
     description: a.description || '',
     group_id: a.group_id ? String(a.group_id) : '',
+    billing_day: a.billing_day ?? '',
+    due_day: a.due_day ?? '',
   }
 }
 
@@ -115,6 +125,8 @@ async function saveEdit() {
       description: e.description,
       group_id: e.group_id ? Number(e.group_id) : null,
       clear_group: !e.group_id,
+      billing_day: e.billing_day ? Number(e.billing_day) : 0,
+      due_day: e.due_day ? Number(e.due_day) : 0,
     })
     editing.value = null
     await load()
@@ -226,6 +238,16 @@ onMounted(load)
           <label class="label">期初日期</label>
           <input v-model="form.date" type="date" class="input" />
         </div>
+        <template v-if="form.type === 'credit_card'">
+          <div>
+            <label class="label">账单日（1–28，可选）</label>
+            <input v-model="form.billing_day" type="number" min="1" max="28" class="input" />
+          </div>
+          <div>
+            <label class="label">还款日（1–28，可选）</label>
+            <input v-model="form.due_day" type="number" min="1" max="28" class="input" />
+          </div>
+        </template>
       </div>
       <div class="mt-4 flex justify-end">
         <button class="btn-primary" :disabled="saving || !form.name" @click="submit">
@@ -345,6 +367,16 @@ onMounted(load)
                     <label class="label">描述（可选）</label>
                     <input v-model="editing.description" class="input" placeholder="例如：工资卡 / 尾号 0645" />
                   </div>
+                  <template v-if="editing.type === 'credit_card'">
+                    <div>
+                      <label class="label">账单日（1–28）</label>
+                      <input v-model="editing.billing_day" type="number" min="1" max="28" class="input" />
+                    </div>
+                    <div>
+                      <label class="label">还款日（1–28）</label>
+                      <input v-model="editing.due_day" type="number" min="1" max="28" class="input" />
+                    </div>
+                  </template>
                 </div>
                 <div class="flex justify-end gap-2">
                   <button class="btn-ghost" @click="editing = null">取消</button>
