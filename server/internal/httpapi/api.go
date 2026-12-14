@@ -69,6 +69,7 @@ func (a *API) Routes() http.Handler {
 		r.Post("/", a.createTransaction)
 		r.Get("/{id}", a.getTransaction)
 		r.Patch("/{id}", a.updateTransaction)
+		r.Post("/{id}/refund", a.createRefund)
 		r.Delete("/{id}", a.deleteTransaction)
 	})
 	r.Post("/api/transfers", a.createTransfer)

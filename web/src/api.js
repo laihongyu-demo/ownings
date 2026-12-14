@@ -80,6 +80,8 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
+  refundTransaction: (id, payload) =>
+    request(`/api/transactions/${id}/refund`, { method: 'POST', body: JSON.stringify(payload) }),
 
   // 统计
   stats: (params = {}) => {

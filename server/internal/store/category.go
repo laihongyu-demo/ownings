@@ -91,6 +91,14 @@ func (s *Store) ListCategories() ([]Category, error) {
 
 // DeleteCategory 删除分类。仍有交易或规则引用时拒绝，避免产生悬空外键。
 func (s *Store) DeleteCategory(id int64) error {
+	var children int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM transaction_category WHERE parent_id = ?`, id).Scan(&children); err != nil {
+		return err
+	}
+	if children > 0 {
+		return fmt.Errorf("%w: 还有 %d 个子分类，请先处理子分类", ErrInvalid, children)
+	}
+
 	var used int
 	if err := s.db.QueryRow(`SELECT COUNT(*) FROM "transaction" WHERE category_id = ?`, id).Scan(&used); err != nil {
 		return err
@@ -407,8 +415,11 @@ func (s *Store) SetTransactionCategory(txID, categoryID int64, rememberKeyword s
 type CategoryBreakdown struct {
 	CategoryID *int64
 	Name       string
+	ParentID   *int64
+	RootID     *int64 // 顶层祖先（自身即顶层时等于 CategoryID）
 	Income     int64
 	Expense    int64
+	Gross      int64 // 冲减前的支出毛额
 }
 
 // MonthBreakdown 是月份维度的收支。
@@ -416,14 +427,16 @@ type MonthBreakdown struct {
 	Month   string // YYYY-MM（本地时区）
 	Income  int64
 	Expense int64
+	Gross   int64
 }
 
 // Summary 是一次统计的结果。
 type Summary struct {
-	Income     int64
-	Expense    int64
-	ByCategory []CategoryBreakdown
-	ByMonth    []MonthBreakdown
+	Income       int64
+	Expense      int64
+	GrossExpense int64 // 冲减前的支出毛额（退款不冲减）
+	ByCategory   []CategoryBreakdown
+	ByMonth      []MonthBreakdown
 }
 
 // StatsSummary 汇总区间内收支，并按分类与月份拆分。
@@ -443,9 +456,13 @@ func (s *Store) StatsSummary(from, to time.Time, accountID *int64) (Summary, err
 		args = append(args, *accountID)
 	}
 
-	query := `SELECT t.category_id, c.name, t.direction, t.amount, t.occur_date
+	// 退款行自身通常没有分类：用 JOIN 直接取原支出的分类，
+	// 避免在遍历 rows 时再发查询（单连接下会自我死锁）。
+	query := `SELECT COALESCE(t.category_id, o.category_id), c.name,
+	                 t.direction, t.amount, t.occur_date, t.refund_of
 	            FROM "transaction" t
-	            LEFT JOIN transaction_category c ON c.id = t.category_id
+	            LEFT JOIN "transaction" o ON o.id = t.refund_of
+	            LEFT JOIN transaction_category c ON c.id = COALESCE(t.category_id, o.category_id)
 	           WHERE ` + strings.Join(where, " AND ")
 
 	rows, err := s.db.Query(query, args...)
@@ -465,8 +482,9 @@ func (s *Store) StatsSummary(from, to time.Time, accountID *int64) (Summary, err
 			direction  string
 			amount     int64
 			occurStr   string
+			refundOf   sql.NullInt64
 		)
-		if err := rows.Scan(&categoryID, &catName, &direction, &amount, &occurStr); err != nil {
+		if err := rows.Scan(&categoryID, &catName, &direction, &amount, &occurStr, &refundOf); err != nil {
 			return Summary{}, err
 		}
 		occur, err := time.Parse(timeLayout, occurStr)
@@ -501,15 +519,26 @@ func (s *Store) StatsSummary(from, to time.Time, accountID *int64) (Summary, err
 			monthAgg[month] = mb
 		}
 
+		// 退款是收入方向但**不是收入**，而是对支出的冲减（业主裁决 2026-12-14）。
+		isRefund := refundOf.Valid
 		switch Direction(direction) {
 		case DirIncome:
+			if isRefund {
+				out.Expense -= amount
+				cb.Expense -= amount
+				mb.Expense -= amount
+				continue
+			}
 			out.Income += amount
 			cb.Income += amount
 			mb.Income += amount
 		case DirExpense:
 			out.Expense += amount
+			out.GrossExpense += amount
 			cb.Expense += amount
+			cb.Gross += amount
 			mb.Expense += amount
+			mb.Gross += amount
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -519,6 +548,12 @@ func (s *Store) StatsSummary(from, to time.Time, accountID *int64) (Summary, err
 	for _, cb := range catAgg {
 		out.ByCategory = append(out.ByCategory, *cb)
 	}
+
+	// 补上父级链：统计页要按父级汇总展示，并支持下钻到子级。
+	if err := s.fillCategoryAncestry(out.ByCategory); err != nil {
+		return Summary{}, err
+	}
+
 	sort.Slice(out.ByCategory, func(i, j int) bool {
 		// 支出大的排前面；同额按名称
 		if out.ByCategory[i].Expense != out.ByCategory[j].Expense {
@@ -533,4 +568,42 @@ func (s *Store) StatsSummary(from, to time.Time, accountID *int64) (Summary, err
 	sort.Slice(out.ByMonth, func(i, j int) bool { return out.ByMonth[i].Month < out.ByMonth[j].Month })
 
 	return out, nil
+}
+
+// fillCategoryAncestry 为每个分类结果补 ParentID 与 RootID（顶层祖先）。
+//
+// 返回的是指向同一数组元素的指针，因此修改会反映到调用方的切片里。
+func (s *Store) fillCategoryAncestry(rows []CategoryBreakdown) error {
+	cats, err := s.ListCategories()
+	if err != nil {
+		return err
+	}
+	parent := make(map[int64]*int64, len(cats))
+	for _, c := range cats {
+		parent[c.ID] = c.ParentID
+	}
+
+	rootOf := func(id int64) int64 {
+		cur := id
+		// 防御成环：最多走 64 层
+		for i := 0; i < 64; i++ {
+			p := parent[cur]
+			if p == nil {
+				return cur
+			}
+			cur = *p
+		}
+		return cur
+	}
+
+	for i := range rows {
+		if rows[i].CategoryID == nil {
+			continue // 未分类
+		}
+		id := *rows[i].CategoryID
+		rows[i].ParentID = parent[id]
+		root := rootOf(id)
+		rows[i].RootID = &root
+	}
+	return nil
 }

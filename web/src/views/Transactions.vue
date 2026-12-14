@@ -34,6 +34,13 @@ const directionClass = {
 
 const categoryName = (id) => categories.value.find((c) => c.id === id)?.name ?? ''
 
+// 选择器里按层级显示：二级分类显示为「父级 / 子级」
+function catalogLabel(c) {
+  if (!c.parent_id) return c.name
+  const parent = categories.value.find((p) => p.id === c.parent_id)
+  return parent ? parent.name + ' / ' + c.name : c.name
+}
+
 // 方向决定可选分类：支出只能选支出类，收入只能选收入类，中性两类都可以
 const selectableCategories = computed(() => {
   const d = form.value.direction
@@ -110,6 +117,26 @@ async function remove(tx) {
   if (!confirm(`把这条 ${yuan(tx.amount_cents)} 的流水移入回收站？`)) return
   try {
     await api.deleteTransaction(tx.id)
+    await load()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+// 给一笔支出登记退款：生成收入方向的关联交易，统计时按冲减处理。
+async function refund(tx) {
+  const input = prompt('退款金额（元）', (tx.amount_cents / 100).toFixed(2))
+  if (input === null) return
+  const cents = Math.round(parseFloat(input) * 100)
+  if (!Number.isFinite(cents) || cents <= 0) {
+    error.value = '退款金额不合法'
+    return
+  }
+  try {
+    await api.refundTransaction(tx.id, {
+      amount_cents: cents,
+      occur_date: toLocalDate(),
+    })
     await load()
   } catch (e) {
     error.value = e.message
@@ -206,7 +233,7 @@ onMounted(load)
           <label class="label">分类</label>
           <select v-model="form.category_id" class="input">
             <option value="">未分类</option>
-            <option v-for="c in selectableCategories" :key="c.id" :value="c.id">{{ c.name }}</option>
+            <option v-for="c in selectableCategories" :key="c.id" :value="c.id">{{ catalogLabel(c) }}</option>
           </select>
         </div>
         <div class="col-span-2">
@@ -233,7 +260,7 @@ onMounted(load)
           <select v-model="filterCategory" class="input w-32 text-xs">
             <option value="">全部分类</option>
             <option value="uncategorized">未分类</option>
-            <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+            <option v-for="c in categories" :key="c.id" :value="c.id">{{ catalogLabel(c) }}</option>
           </select>
         </div>
       </div>
@@ -258,6 +285,11 @@ onMounted(load)
                   v-if="t.is_transfer"
                   class="ml-1 rounded bg-black/5 px-1.5 py-0.5 text-[10px] text-black/50"
                   >转账</span
+                >
+                <span
+                  v-if="t.refund_of"
+                  class="ml-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-600"
+                  >退款 · 冲减原支出 #{{ t.refund_of }}</span
                 >
               </p>
               <!-- 副行：元信息 -->
@@ -296,7 +328,7 @@ onMounted(load)
                 <label class="label">分类</label>
                 <select v-model="editForm.category_id" class="input">
                   <option value="">未分类</option>
-                  <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+                  <option v-for="c in categories" :key="c.id" :value="c.id">{{ catalogLabel(c) }}</option>
                 </select>
               </div>
               <div class="sm:col-span-3">
@@ -316,6 +348,13 @@ onMounted(load)
             class="mt-1 flex items-center gap-3 opacity-0 transition group-hover:opacity-100"
           >
             <button class="text-xs text-black/30 hover:text-ink" @click="startEdit(t)">编辑</button>
+            <button
+              v-if="t.direction === 'expense' && !t.is_transfer"
+              class="text-xs text-black/30 hover:text-ink"
+              @click="refund(t)"
+            >
+              退款
+            </button>
             <button class="text-xs text-black/30 hover:text-rose-600" @click="remove(t)">删除</button>
           </div>
         </li>

@@ -300,8 +300,9 @@ func (s *Store) SumForStatistics(accountID *int64, from, to time.Time) (InOut, e
 	}
 
 	query := `SELECT
-	    COALESCE(SUM(CASE WHEN direction = 'income'  THEN amount ELSE 0 END), 0),
+	    COALESCE(SUM(CASE WHEN direction = 'income' AND refund_of IS NULL THEN amount ELSE 0 END), 0),
 	    COALESCE(SUM(CASE WHEN direction = 'expense' THEN amount ELSE 0 END), 0)
+	      - COALESCE(SUM(CASE WHEN direction = 'income' AND refund_of IS NOT NULL THEN amount ELSE 0 END), 0)
 	  FROM "transaction"
 	 WHERE ` + strings.Join(where, " AND ")
 

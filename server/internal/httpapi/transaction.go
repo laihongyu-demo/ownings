@@ -17,6 +17,7 @@ type transactionDTO struct {
 	Amount         int64  `json:"amount_cents"`
 	Direction      string `json:"direction"`
 	TransferPairID *int64 `json:"transfer_pair_id,omitempty"`
+	RefundOf       *int64 `json:"refund_of,omitempty"`
 	CategoryID     *int64 `json:"category_id,omitempty"`
 	Merchant       string `json:"merchant"`
 	RawDescription string `json:"raw_description"`
@@ -36,6 +37,7 @@ func toTransactionDTO(t store.Transaction) transactionDTO {
 		Amount:         t.Amount,
 		Direction:      string(t.Direction),
 		TransferPairID: t.TransferPairID,
+		RefundOf:       t.RefundOf,
 		CategoryID:     t.CategoryID,
 		Merchant:       t.Merchant,
 		RawDescription: t.RawDescription,
@@ -183,6 +185,46 @@ type transferRequest struct {
 	Amount        int64  `json:"amount_cents"`
 	OccurDate     string `json:"occur_date"`
 	Memo          string `json:"memo"`
+}
+
+type refundRequest struct {
+	Amount    int64  `json:"amount_cents"`
+	OccurDate string `json:"occur_date"`
+	Memo      string `json:"memo"`
+}
+
+// createRefund 给一笔支出登记退款（需求 7.1.2）。
+func (a *API) createRefund(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req refundRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON: "+err.Error())
+		return
+	}
+	occurDate := time.Now()
+	if req.OccurDate != "" {
+		t, err := parseDate(req.OccurDate)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		occurDate = t
+	}
+	tx, err := a.Store.CreateRefund(store.RefundInput{
+		OriginalID: id,
+		Amount:     req.Amount,
+		OccurDate:  occurDate,
+		Memo:       req.Memo,
+	})
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, toTransactionDTO(*tx))
 }
 
 func (a *API) createTransfer(w http.ResponseWriter, r *http.Request) {

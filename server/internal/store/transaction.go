@@ -213,6 +213,75 @@ func (s *Store) GetTransaction(id int64) (*Transaction, error) {
 	return t, err
 }
 
+// RefundInput 是登记退款入参。
+type RefundInput struct {
+	OriginalID int64 // 被退款的支出
+	Amount     int64 // 退款金额（分），可小于原支出
+	OccurDate  time.Time
+	Memo       string
+}
+
+// CreateRefund 为一笔支出登记退款（需求 7.1.2）。
+//
+// 退款是**收入方向**的独立交易，refund_of 指向原支出；
+// 统计时按冲减口径处理（原支出 − 退款），不影响真实余额（钱确实回来了）。
+func (s *Store) CreateRefund(in RefundInput) (*Transaction, error) {
+	if in.Amount <= 0 {
+		return nil, fmt.Errorf("%w: 退款金额必须大于 0", ErrInvalid)
+	}
+	if in.OccurDate.IsZero() {
+		return nil, fmt.Errorf("%w: 退款日期不能为空", ErrInvalid)
+	}
+	orig, err := s.GetTransaction(in.OriginalID)
+	if err != nil {
+		return nil, err
+	}
+	if orig.DeletedAt != nil {
+		return nil, fmt.Errorf("%w: 原交易在回收站中，不能登记退款", ErrInvalid)
+	}
+	if orig.Direction != DirExpense {
+		return nil, fmt.Errorf("%w: 只能对支出登记退款", ErrInvalid)
+	}
+
+	var refunded int64
+	if err := s.db.QueryRow(
+		`SELECT COALESCE(SUM(amount), 0) FROM "transaction"
+		  WHERE refund_of = ? AND deleted_at IS NULL`, orig.ID).Scan(&refunded); err != nil {
+		return nil, err
+	}
+	if refunded+in.Amount > orig.Amount {
+		return nil, fmt.Errorf("%w: 累计退款 %d 分超过原支出 %d 分（已退 %d）",
+			ErrInvalid, refunded+in.Amount, orig.Amount, refunded)
+	}
+
+	now := time.Now().UTC().Format(timeLayout)
+	res, err := s.db.Exec(
+		`INSERT INTO "transaction"
+		   (owner_id, account_id, occur_date, amount, direction, refund_of, merchant, memo,
+		    source, is_recurring, is_capital_expense, created_at)
+		 VALUES (1, ?, ?, ?, 'income', ?, ?, ?, 'manual', 0, 0, ?)`,
+		orig.AccountID, in.OccurDate.UTC().Format(timeLayout), in.Amount, orig.ID,
+		orig.Merchant, strings.TrimSpace(in.Memo), now,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("写入退款失败: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetTransaction(id)
+}
+
+// RefundedCents 返回某笔支出已被退款的累计金额。
+func (s *Store) RefundedCents(originalID int64) (int64, error) {
+	var sum int64
+	err := s.db.QueryRow(
+		`SELECT COALESCE(SUM(amount), 0) FROM "transaction"
+		  WHERE refund_of = ? AND deleted_at IS NULL`, originalID).Scan(&sum)
+	return sum, err
+}
+
 // UpdateTransactionInput 是交易编辑入参。nil 表示不修改。
 type UpdateTransactionInput struct {
 	// DisplayName 是用户自定义名称；指向空串表示清除。

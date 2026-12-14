@@ -319,3 +319,55 @@ func itoa(v int64) string {
 	}
 	return string(buf[i:])
 }
+
+// 子分类的交易要能归到顶层分类，供统计页按父级汇总与下钻。
+func TestStatsSummary_CategoryAncestry(t *testing.T) {
+	d, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+
+	parent, err := s.CreateCategory("T_餐饮根", nil, "expense")
+	if err != nil {
+		t.Fatalf("建父分类失败: %v", err)
+	}
+	child, err := s.CreateCategory("T_外卖", &parent.ID, "expense")
+	if err != nil {
+		t.Fatalf("建子分类失败: %v", err)
+	}
+
+	day := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	txID := insertNamedTx(t, d, acc.ID, day, 3000, "expense", "某外卖", "")
+	if err := s.SetTransactionCategory(txID, child.ID, ""); err != nil {
+		t.Fatalf("归类失败: %v", err)
+	}
+
+	sum, err := s.StatsSummary(day.Add(-24*time.Hour), day.Add(24*time.Hour), nil)
+	if err != nil {
+		t.Fatalf("统计失败: %v", err)
+	}
+	var row *store.CategoryBreakdown
+	for i := range sum.ByCategory {
+		if sum.ByCategory[i].CategoryID != nil && *sum.ByCategory[i].CategoryID == child.ID {
+			row = &sum.ByCategory[i]
+		}
+	}
+	if row == nil {
+		t.Fatal("统计结果里没有子分类")
+	}
+	if row.RootID == nil || *row.RootID != parent.ID {
+		t.Errorf("RootID 应为父分类 %d，实际 %v", parent.ID, row.RootID)
+	}
+	if row.ParentID == nil || *row.ParentID != parent.ID {
+		t.Errorf("ParentID 应为 %d，实际 %v", parent.ID, row.ParentID)
+	}
+}
+
+func TestDeleteCategory_RejectsWithChildren(t *testing.T) {
+	_, s := setup(t)
+	parent, _ := s.CreateCategory("T_父", nil, "expense")
+	if _, err := s.CreateCategory("T_子", &parent.ID, "expense"); err != nil {
+		t.Fatalf("建子分类失败: %v", err)
+	}
+	if err := s.DeleteCategory(parent.ID); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("有子分类时应拒绝删除，实际 %v", err)
+	}
+}

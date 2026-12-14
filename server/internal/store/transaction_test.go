@@ -341,3 +341,93 @@ func TestUpdateTransaction_RejectsInvalid(t *testing.T) {
 		t.Errorf("不存在的交易应返回 ErrNotFound，实际 %v", err)
 	}
 }
+
+func TestCreateRefund_LinkedAndNetsOut(t *testing.T) {
+	d, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountAlipay, 10000)
+	food, _ := s.CreateCategory("T_退款餐饮", nil, "expense")
+
+	day := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	txID := insertNamedTx(t, d, acc.ID, day, 10000, "expense", "餐厅", "")
+	if err := s.SetTransactionCategory(txID, food.ID, ""); err != nil {
+		t.Fatalf("归类失败: %v", err)
+	}
+
+	refund, err := s.CreateRefund(store.RefundInput{
+		OriginalID: txID, Amount: 3000, OccurDate: day.Add(time.Hour), Memo: "部分退款",
+	})
+	if err != nil {
+		t.Fatalf("登记退款失败: %v", err)
+	}
+	if refund.Direction != store.DirIncome {
+		t.Errorf("退款应为收入方向，实际 %s", refund.Direction)
+	}
+	if refund.RefundOf == nil || *refund.RefundOf != txID {
+		t.Errorf("refund_of 应指向原支出 %d，实际 %v", txID, refund.RefundOf)
+	}
+	if refund.AccountID != acc.ID {
+		t.Errorf("退款应回到原账户，实际 %d", refund.AccountID)
+	}
+
+	// 余额：退回 30 元
+	bal, _ := s.CurrentBalance(acc.ID)
+	if bal != 10000-10000+3000 {
+		t.Errorf("余额 = %d，期望 %d", bal, 10000-10000+3000)
+	}
+
+	// 统计：支出按冲减（100 − 30 = 70），收入不计入退款
+	sum, err := s.StatsSummary(day.Add(-time.Hour), day.Add(2*time.Hour), nil)
+	if err != nil {
+		t.Fatalf("统计失败: %v", err)
+	}
+	if sum.Expense != 7000 {
+		t.Errorf("净支出 = %d，期望 7000", sum.Expense)
+	}
+	if sum.Income != 0 {
+		t.Errorf("收入不应包含退款，实际 %d", sum.Income)
+	}
+	if sum.GrossExpense != 10000 {
+		t.Errorf("毛额应为 10000，实际 %d", sum.GrossExpense)
+	}
+
+	// 汇总口径一致
+	io, err := s.SumForStatistics(nil, day.Add(-time.Hour), day.Add(2*time.Hour))
+	if err != nil {
+		t.Fatalf("汇总失败: %v", err)
+	}
+	if io.Expense != 7000 || io.Income != 0 {
+		t.Errorf("汇总 = %+v，期望支出 7000 收入 0", io)
+	}
+}
+
+func TestCreateRefund_RejectsOverRefund(t *testing.T) {
+	d, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+	day := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	txID := insertNamedTx(t, d, acc.ID, day, 1000, "expense", "x", "")
+
+	if _, err := s.CreateRefund(store.RefundInput{OriginalID: txID, Amount: 600, OccurDate: day}); err != nil {
+		t.Fatalf("首次退款失败: %v", err)
+	}
+	if _, err := s.CreateRefund(store.RefundInput{OriginalID: txID, Amount: 500, OccurDate: day}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("累计退款超过原支出应被拒绝，实际 %v", err)
+	}
+	// 等额补足可以
+	if _, err := s.CreateRefund(store.RefundInput{OriginalID: txID, Amount: 400, OccurDate: day}); err != nil {
+		t.Errorf("补足剩余额度应通过，实际 %v", err)
+	}
+}
+
+func TestCreateRefund_RejectsNonExpense(t *testing.T) {
+	d, s := setup(t)
+	acc := mustCreateAccount(t, s, store.AccountCash, 0)
+	day := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	incomeID := insertNamedTx(t, d, acc.ID, day, 1000, "income", "工资", "")
+
+	if _, err := s.CreateRefund(store.RefundInput{OriginalID: incomeID, Amount: 100, OccurDate: day}); !errors.Is(err, store.ErrInvalid) {
+		t.Errorf("对收入登记退款应被拒绝，实际 %v", err)
+	}
+	if _, err := s.CreateRefund(store.RefundInput{OriginalID: 999, Amount: 100, OccurDate: day}); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("不存在的原交易应返回 ErrNotFound，实际 %v", err)
+	}
+}
