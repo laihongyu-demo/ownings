@@ -599,6 +599,14 @@ func nullInt(p *int) any {
 	return *p
 }
 
+// balanceModeOrDefault 归一账户余额模式，未知值一律视为 ledger。
+func balanceModeOrDefault(mode string) string {
+	if mode == BalanceModeSnapshot {
+		return BalanceModeSnapshot
+	}
+	return BalanceModeLedger
+}
+
 func fromNullInt64(v sql.NullInt64) *int64 {
 	if !v.Valid {
 		return nil

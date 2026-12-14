@@ -56,6 +56,9 @@ export const api = {
 
   balanceAsOf: (id, asOf) =>
     request(`/api/accounts/${id}/balance${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`),
+  listSnapshots: (id) => request(`/api/accounts/${id}/snapshots`),
+  addSnapshot: (id, payload) =>
+    request(`/api/accounts/${id}/snapshots`, { method: 'POST', body: JSON.stringify(payload) }),
   deactivate: (id) => request(`/api/accounts/${id}/deactivate`, { method: 'POST' }),
   activate: (id) => request(`/api/accounts/${id}/activate`, { method: 'POST' }),
   reconcile: (id, payload) =>

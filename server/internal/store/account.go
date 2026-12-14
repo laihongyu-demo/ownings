@@ -51,8 +51,9 @@ type Account struct {
 	OpeningDate    time.Time
 	Description    string
 	GroupID        *int64
-	BillingDay     *int // 账单日（1–28），仅信用卡等有账期的账户
-	DueDay         *int // 还款日（1–28）
+	BillingDay     *int   // 账单日（1–28），仅信用卡等有账期的账户
+	DueDay         *int   // 还款日（1–28）
+	BalanceMode    string // ledger | snapshot
 	IsActive       bool
 	CreatedAt      time.Time
 }
@@ -78,6 +79,7 @@ type CreateAccountInput struct {
 	GroupID        *int64
 	BillingDay     *int
 	DueDay         *int
+	BalanceMode    string
 }
 
 // CreateAccount 新建账户。
@@ -95,11 +97,11 @@ func (s *Store) CreateAccount(in CreateAccountInput) (*Account, error) {
 
 	now := time.Now().UTC()
 	res, err := s.db.Exec(
-		`INSERT INTO account (owner_id, name, type, currency, opening_balance, opening_date, description, group_id, billing_day, due_day, is_active, created_at)
-		 VALUES (1, ?, ?, 'CNY', ?, ?, ?, ?, ?, ?, 1, ?)`,
+		`INSERT INTO account (owner_id, name, type, currency, opening_balance, opening_date, description, group_id, billing_day, due_day, balance_mode, is_active, created_at)
+		 VALUES (1, ?, ?, 'CNY', ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
 		name, string(in.Type), in.OpeningBalance, in.OpeningDate.UTC().Format(timeLayout),
 		strings.TrimSpace(in.Description), nullInt64(in.GroupID),
-		nullInt(in.BillingDay), nullInt(in.DueDay), now.Format(timeLayout),
+		nullInt(in.BillingDay), nullInt(in.DueDay), balanceModeOrDefault(in.BalanceMode), now.Format(timeLayout),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("新建账户失败: %w", err)
@@ -114,7 +116,7 @@ func (s *Store) CreateAccount(in CreateAccountInput) (*Account, error) {
 // GetAccount 按 ID 取账户。
 func (s *Store) GetAccount(id int64) (*Account, error) {
 	row := s.db.QueryRow(
-		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, group_id, billing_day, due_day, is_active, created_at
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, group_id, billing_day, due_day, balance_mode, is_active, created_at
 		   FROM account WHERE id = ?`, id)
 	a, err := scanAccount(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -126,7 +128,7 @@ func (s *Store) GetAccount(id int64) (*Account, error) {
 // ListAccounts 返回全部账户，含停用账户。
 func (s *Store) ListAccounts() ([]Account, error) {
 	rows, err := s.db.Query(
-		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, group_id, billing_day, due_day, is_active, created_at
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, group_id, billing_day, due_day, balance_mode, is_active, created_at
 		   FROM account ORDER BY is_active DESC, id`)
 	if err != nil {
 		return nil, fmt.Errorf("查询账户失败: %w", err)
@@ -215,6 +217,8 @@ type UpdateAccountInput struct {
 	// BillingDay / DueDay 非 nil 时设置账期日（1–28）；指向 0 表示清空。
 	BillingDay *int
 	DueDay     *int
+	// BalanceMode 非 nil 时切换余额模式（ledger | snapshot）。
+	BalanceMode *string
 }
 
 // UpdateAccount 编辑账户的名称、类型与描述（不含期初，期初走专门的留痕通道）。
@@ -277,12 +281,19 @@ func (s *Store) UpdateAccount(id int64, in UpdateAccountInput) (*Account, error)
 			dueDay = &v
 		}
 	}
+	balanceMode := current.BalanceMode
+	if in.BalanceMode != nil {
+		if *in.BalanceMode != BalanceModeLedger && *in.BalanceMode != BalanceModeSnapshot {
+			return nil, fmt.Errorf("%w: 余额模式只能是 ledger 或 snapshot", ErrInvalid)
+		}
+		balanceMode = *in.BalanceMode
+	}
 
 	if _, err := s.db.Exec(
 		`UPDATE account SET name = ?, type = ?, description = ?, group_id = ?,
-		        billing_day = ?, due_day = ? WHERE id = ?`,
+		        billing_day = ?, due_day = ?, balance_mode = ? WHERE id = ?`,
 		name, string(typ), desc, nullInt64(groupID),
-		nullInt(billingDay), nullInt(dueDay), id,
+		nullInt(billingDay), nullInt(dueDay), balanceMode, id,
 	); err != nil {
 		return nil, fmt.Errorf("更新账户失败: %w", err)
 	}
@@ -332,11 +343,30 @@ func (s *Store) ListAdjustLogs(accountID int64) ([]AdjustLogEntry, error) {
 //   - duplicate_of 非空的仍然计入：去重只影响收支统计，不影响资金流动
 func (s *Store) BalanceAsOf(accountID int64, asOf time.Time) (int64, error) {
 	var opening int64
-	if err := s.db.QueryRow(`SELECT opening_balance FROM account WHERE id = ?`, accountID).Scan(&opening); err != nil {
+	var mode string
+	if err := s.db.QueryRow(
+		`SELECT opening_balance, balance_mode FROM account WHERE id = ?`, accountID,
+	).Scan(&opening, &mode); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, ErrNotFound
 		}
 		return 0, err
+	}
+
+	// 快照模式：余额 = 最近一次快照 + 快照日之后的流水净额。
+	// 没有快照时退回流水推算，避免新账户在首次更新结余前显示为 0。
+	if balanceModeOrDefault(mode) == BalanceModeSnapshot {
+		snap, err := s.latestSnapshotAsOf(accountID, asOf)
+		if err == nil {
+			net, err := s.NetFlowBetween(accountID, snap.SnapshotDate, asOf)
+			if err != nil {
+				return 0, err
+			}
+			return snap.Balance + net, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return 0, err
+		}
 	}
 
 	var delta sql.NullInt64
@@ -377,11 +407,13 @@ func scanAccount(r rowScanner) (*Account, error) {
 	)
 	var groupID sql.NullInt64
 	var billingDay, dueDay sql.NullInt64
+	var balanceMode string
 	if err := r.Scan(&a.ID, &a.OwnerID, &a.Name, &typ, &a.Currency,
 		&a.OpeningBalance, &openingDate, &a.Description, &groupID,
-		&billingDay, &dueDay, &isActive, &createdAt); err != nil {
+		&billingDay, &dueDay, &balanceMode, &isActive, &createdAt); err != nil {
 		return nil, err
 	}
+	a.BalanceMode = balanceModeOrDefault(balanceMode)
 	a.GroupID = fromNullInt64(groupID)
 	if billingDay.Valid {
 		v := int(billingDay.Int64)

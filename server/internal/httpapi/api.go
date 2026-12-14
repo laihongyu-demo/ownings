@@ -61,6 +61,8 @@ func (a *API) Routes() http.Handler {
 		r.Post("/{id}/activate", a.activate)
 		r.Patch("/{id}/opening", a.updateOpening)
 		r.Post("/{id}/reconcile", a.reconcile)
+		r.Get("/{id}/snapshots", a.listSnapshots)
+		r.Post("/{id}/snapshots", a.addSnapshot)
 	})
 	r.Get("/api/reconciliations", a.listReconciliations)
 	r.Post("/api/reconciliations/{id}/adjust", a.adjustReconcile)
@@ -145,6 +147,7 @@ type accountDTO struct {
 	GroupID        *int64 `json:"group_id,omitempty"`
 	BillingDay     *int   `json:"billing_day,omitempty"`
 	DueDay         *int   `json:"due_day,omitempty"`
+	BalanceMode    string `json:"balance_mode"`
 	IsActive       bool   `json:"is_active"`
 	Balance        int64  `json:"balance_cents"`
 }
@@ -177,6 +180,7 @@ type createAccountRequest struct {
 	GroupID        *int64 `json:"group_id"`
 	BillingDay     *int   `json:"billing_day"`
 	DueDay         *int   `json:"due_day"`
+	BalanceMode    string `json:"balance_mode"`
 }
 
 func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
@@ -206,6 +210,7 @@ func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
 		GroupID:        req.GroupID,
 		BillingDay:     req.BillingDay,
 		DueDay:         req.DueDay,
+		BalanceMode:    req.BalanceMode,
 	})
 	if err != nil {
 		writeStoreError(w, err)
@@ -316,6 +321,7 @@ func toDTO(a store.Account, balance int64) accountDTO {
 		GroupID:        a.GroupID,
 		BillingDay:     a.BillingDay,
 		DueDay:         a.DueDay,
+		BalanceMode:    a.BalanceMode,
 		IsActive:       a.IsActive,
 		Balance:        balance,
 	}
@@ -329,6 +335,7 @@ type updateAccountRequest struct {
 	ClearGroup  bool    `json:"clear_group"`
 	BillingDay  *int    `json:"billing_day"`
 	DueDay      *int    `json:"due_day"`
+	BalanceMode *string `json:"balance_mode"`
 }
 
 // updateAccount 编辑账户名称、类型与描述。
@@ -348,6 +355,7 @@ func (a *API) updateAccount(w http.ResponseWriter, r *http.Request) {
 		Name: req.Name, Description: req.Description,
 		GroupID: req.GroupID, ClearGroup: req.ClearGroup,
 		BillingDay: req.BillingDay, DueDay: req.DueDay,
+		BalanceMode: req.BalanceMode,
 	}
 	if req.Type != nil {
 		t := store.AccountType(*req.Type)

@@ -11,7 +11,7 @@ const showForm = ref(false)
 const saving = ref(false)
 const form = ref({
   name: '', type: 'debit', opening: '0.00', date: toLocalDate(), group_id: '',
-  billing_day: '', due_day: '',
+  billing_day: '', due_day: '', balance_mode: 'ledger',
 })
 // 编辑中的账户（null 表示没有在编辑）
 const editing = ref(null)
@@ -89,10 +89,11 @@ async function submit() {
       group_id: form.value.group_id ? Number(form.value.group_id) : null,
       billing_day: form.value.billing_day ? Number(form.value.billing_day) : 0,
       due_day: form.value.due_day ? Number(form.value.due_day) : 0,
+      balance_mode: form.value.balance_mode,
     })
     form.value = {
       name: '', type: 'debit', opening: '0.00', date: toLocalDate(), group_id: '',
-      billing_day: '', due_day: '',
+      billing_day: '', due_day: '', balance_mode: 'ledger',
     }
     showForm.value = false
     await load()
@@ -110,6 +111,7 @@ function startEdit(a) {
     group_id: a.group_id ? String(a.group_id) : '',
     billing_day: a.billing_day ?? '',
     due_day: a.due_day ?? '',
+    balance_mode: a.balance_mode || 'ledger',
   }
 }
 
@@ -127,6 +129,7 @@ async function saveEdit() {
       clear_group: !e.group_id,
       billing_day: e.billing_day ? Number(e.billing_day) : 0,
       due_day: e.due_day ? Number(e.due_day) : 0,
+      balance_mode: e.balance_mode,
     })
     editing.value = null
     await load()
@@ -134,6 +137,28 @@ async function saveEdit() {
     error.value = err.message
   } finally {
     saving.value = false
+  }
+}
+
+// 快照模式账户：定期更新结余，收益由前后两次快照倒算
+async function updateSnapshot(a) {
+  const input = prompt(
+    `「${a.name}」当前结余（元）\n填入最新持仓市值，收益会自动按上次结余倒算`,
+    (a.balance_cents / 100).toFixed(2),
+  )
+  if (input === null) return
+  const cents = Math.round(parseFloat(input) * 100)
+  if (!Number.isFinite(cents)) {
+    error.value = '结余金额不合法'
+    return
+  }
+  try {
+    const res = await api.addSnapshot(a.id, { balance_cents: cents, date: toLocalDate() })
+    const gain = res.snapshot?.gain_cents ?? 0
+    alert(`已更新结余。相对上次的收益：${yuan(gain)}`)
+    await load()
+  } catch (e) {
+    error.value = e.message
   }
 }
 
@@ -238,6 +263,13 @@ onMounted(load)
           <label class="label">期初日期</label>
           <input v-model="form.date" type="date" class="input" />
         </div>
+        <div>
+          <label class="label">余额模式</label>
+          <select v-model="form.balance_mode" class="input">
+            <option value="ledger">流水推算（默认）</option>
+            <option value="snapshot">快照为准（基金等）</option>
+          </select>
+        </div>
         <template v-if="form.type === 'credit_card'">
           <div>
             <label class="label">账单日（1–28，可选）</label>
@@ -324,11 +356,19 @@ onMounted(load)
                   <p class="truncate text-xs text-black/40">
                     {{ accountTypeLabel(a.type) }}
                     <span v-if="a.description"> · {{ a.description }}</span>
+                    <span v-if="a.balance_mode === 'snapshot'"> · 快照模式</span>
                     <span v-if="!a.is_active"> · 已停用</span>
                   </p>
                 </div>
-                <div class="flex items-center gap-3">
-                  <p
+              <div class="flex items-center gap-3">
+                <button
+                  v-if="a.balance_mode === 'snapshot' && a.is_active"
+                  class="text-xs text-black/40 underline"
+                  @click="updateSnapshot(a)"
+                >
+                  更新结余
+                </button>
+                <p
                     class="num text-sm font-medium"
                     :class="a.balance_cents < 0 ? 'text-rose-600' : ''"
                   >
@@ -366,6 +406,13 @@ onMounted(load)
                   <div>
                     <label class="label">描述（可选）</label>
                     <input v-model="editing.description" class="input" placeholder="例如：工资卡 / 尾号 0645" />
+                  </div>
+                  <div>
+                    <label class="label">余额模式</label>
+                    <select v-model="editing.balance_mode" class="input">
+                      <option value="ledger">流水推算（默认）</option>
+                      <option value="snapshot">快照为准（基金等）</option>
+                    </select>
                   </div>
                   <template v-if="editing.type === 'credit_card'">
                     <div>
