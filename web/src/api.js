@@ -45,6 +45,15 @@ export const api = {
   createAccount: (payload) => request('/api/accounts', { method: 'POST', body: JSON.stringify(payload) }),
   updateAccount: (id, payload) =>
     request(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  // 账户分组
+  listAccountGroups: () => request('/api/account-groups'),
+  createAccountGroup: (payload) =>
+    request('/api/account-groups', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAccountGroup: (id, payload) =>
+    request(`/api/account-groups/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteAccountGroup: (id) => request(`/api/account-groups/${id}`, { method: 'DELETE' }),
+
   balanceAsOf: (id, asOf) =>
     request(`/api/accounts/${id}/balance${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`),
   deactivate: (id) => request(`/api/accounts/${id}/deactivate`, { method: 'POST' }),

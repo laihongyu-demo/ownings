@@ -50,6 +50,7 @@ type Account struct {
 	OpeningBalance int64 // 分
 	OpeningDate    time.Time
 	Description    string
+	GroupID        *int64
 	IsActive       bool
 	CreatedAt      time.Time
 }
@@ -72,6 +73,7 @@ type CreateAccountInput struct {
 	OpeningBalance int64
 	OpeningDate    time.Time
 	Description    string
+	GroupID        *int64
 }
 
 // CreateAccount 新建账户。
@@ -89,10 +91,10 @@ func (s *Store) CreateAccount(in CreateAccountInput) (*Account, error) {
 
 	now := time.Now().UTC()
 	res, err := s.db.Exec(
-		`INSERT INTO account (owner_id, name, type, currency, opening_balance, opening_date, description, is_active, created_at)
-		 VALUES (1, ?, ?, 'CNY', ?, ?, ?, 1, ?)`,
+		`INSERT INTO account (owner_id, name, type, currency, opening_balance, opening_date, description, group_id, is_active, created_at)
+		 VALUES (1, ?, ?, 'CNY', ?, ?, ?, ?, 1, ?)`,
 		name, string(in.Type), in.OpeningBalance, in.OpeningDate.UTC().Format(timeLayout),
-		strings.TrimSpace(in.Description), now.Format(timeLayout),
+		strings.TrimSpace(in.Description), nullInt64(in.GroupID), now.Format(timeLayout),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("新建账户失败: %w", err)
@@ -107,7 +109,7 @@ func (s *Store) CreateAccount(in CreateAccountInput) (*Account, error) {
 // GetAccount 按 ID 取账户。
 func (s *Store) GetAccount(id int64) (*Account, error) {
 	row := s.db.QueryRow(
-		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, is_active, created_at
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, group_id, is_active, created_at
 		   FROM account WHERE id = ?`, id)
 	a, err := scanAccount(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -119,7 +121,7 @@ func (s *Store) GetAccount(id int64) (*Account, error) {
 // ListAccounts 返回全部账户，含停用账户。
 func (s *Store) ListAccounts() ([]Account, error) {
 	rows, err := s.db.Query(
-		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, is_active, created_at
+		`SELECT id, owner_id, name, type, currency, opening_balance, opening_date, description, group_id, is_active, created_at
 		   FROM account ORDER BY is_active DESC, id`)
 	if err != nil {
 		return nil, fmt.Errorf("查询账户失败: %w", err)
@@ -202,6 +204,9 @@ type UpdateAccountInput struct {
 	Name        *string
 	Type        *AccountType
 	Description *string
+	// GroupID 非 nil 时设置分组；ClearGroup 为 true 时移出分组。
+	GroupID    *int64
+	ClearGroup bool
 }
 
 // UpdateAccount 编辑账户的名称、类型与描述（不含期初，期初走专门的留痕通道）。
@@ -229,10 +234,23 @@ func (s *Store) UpdateAccount(id int64, in UpdateAccountInput) (*Account, error)
 	if in.Description != nil {
 		desc = strings.TrimSpace(*in.Description)
 	}
+	groupID := current.GroupID
+	if in.ClearGroup {
+		groupID = nil
+	} else if in.GroupID != nil {
+		var exists int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM account_group WHERE id = ?`, *in.GroupID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if exists == 0 {
+			return nil, fmt.Errorf("%w: 分组 %d 不存在", ErrInvalid, *in.GroupID)
+		}
+		groupID = in.GroupID
+	}
 
 	if _, err := s.db.Exec(
-		`UPDATE account SET name = ?, type = ?, description = ? WHERE id = ?`,
-		name, string(typ), desc, id,
+		`UPDATE account SET name = ?, type = ?, description = ?, group_id = ? WHERE id = ?`,
+		name, string(typ), desc, nullInt64(groupID), id,
 	); err != nil {
 		return nil, fmt.Errorf("更新账户失败: %w", err)
 	}
@@ -325,10 +343,12 @@ func scanAccount(r rowScanner) (*Account, error) {
 		isActive    int
 		createdAt   string
 	)
+	var groupID sql.NullInt64
 	if err := r.Scan(&a.ID, &a.OwnerID, &a.Name, &typ, &a.Currency,
-		&a.OpeningBalance, &openingDate, &a.Description, &isActive, &createdAt); err != nil {
+		&a.OpeningBalance, &openingDate, &a.Description, &groupID, &isActive, &createdAt); err != nil {
 		return nil, err
 	}
+	a.GroupID = fromNullInt64(groupID)
 	a.Type = AccountType(typ)
 	a.IsActive = isActive == 1
 	a.OpeningDate, _ = time.Parse(timeLayout, openingDate)

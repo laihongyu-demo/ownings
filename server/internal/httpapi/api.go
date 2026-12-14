@@ -46,6 +46,12 @@ func (a *API) Routes() http.Handler {
 		r.Delete("/", a.revokeAllDevices)
 		r.Delete("/{id}", a.revokeDevice)
 	})
+	r.Route("/api/account-groups", func(r chi.Router) {
+		r.Get("/", a.listAccountGroups)
+		r.Post("/", a.createAccountGroup)
+		r.Patch("/{id}", a.updateAccountGroup)
+		r.Delete("/{id}", a.deleteAccountGroup)
+	})
 	r.Route("/api/accounts", func(r chi.Router) {
 		r.Get("/", a.listAccounts)
 		r.Post("/", a.createAccount)
@@ -119,6 +125,7 @@ type accountDTO struct {
 	OpeningBalance int64  `json:"opening_balance_cents"`
 	OpeningDate    string `json:"opening_date"`
 	Description    string `json:"description"`
+	GroupID        *int64 `json:"group_id,omitempty"`
 	IsActive       bool   `json:"is_active"`
 	Balance        int64  `json:"balance_cents"`
 }
@@ -148,6 +155,7 @@ type createAccountRequest struct {
 	OpeningBalance int64  `json:"opening_balance_cents"`
 	OpeningDate    string `json:"opening_date"`
 	Description    string `json:"description"`
+	GroupID        *int64 `json:"group_id"`
 }
 
 func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
@@ -167,6 +175,7 @@ func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
 		OpeningBalance: req.OpeningBalance,
 		OpeningDate:    openingDate,
 		Description:    req.Description,
+		GroupID:        req.GroupID,
 	})
 	if err != nil {
 		writeStoreError(w, err)
@@ -274,6 +283,7 @@ func toDTO(a store.Account, balance int64) accountDTO {
 		OpeningBalance: a.OpeningBalance,
 		OpeningDate:    a.OpeningDate.Format("2006-01-02"),
 		Description:    a.Description,
+		GroupID:        a.GroupID,
 		IsActive:       a.IsActive,
 		Balance:        balance,
 	}
@@ -283,6 +293,8 @@ type updateAccountRequest struct {
 	Name        *string `json:"name"`
 	Type        *string `json:"type"`
 	Description *string `json:"description"`
+	GroupID     *int64  `json:"group_id"`
+	ClearGroup  bool    `json:"clear_group"`
 }
 
 // updateAccount 编辑账户名称、类型与描述。
@@ -298,7 +310,10 @@ func (a *API) updateAccount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := store.UpdateAccountInput{Name: req.Name, Description: req.Description}
+	in := store.UpdateAccountInput{
+		Name: req.Name, Description: req.Description,
+		GroupID: req.GroupID, ClearGroup: req.ClearGroup,
+	}
 	if req.Type != nil {
 		t := store.AccountType(*req.Type)
 		in.Type = &t
