@@ -397,6 +397,14 @@ func (s *Store) SetTransactionCategory(txID, categoryID int64, rememberKeyword s
 		return fmt.Errorf("%w: 交易 %d 不存在或已删除", ErrNotFound, txID)
 	}
 
+	// 退款沿用原单分类：原单归类后，它名下的退款单跟着归到同一分类。
+	if _, err := s.db.Exec(
+		`UPDATE "transaction" SET category_id = ? WHERE refund_of = ? AND deleted_at IS NULL`,
+		categoryID, txID,
+	); err != nil {
+		return fmt.Errorf("同步退款分类失败: %w", err)
+	}
+
 	if kw := strings.TrimSpace(rememberKeyword); kw != "" {
 		if _, err := s.CreateRule(CreateRuleInput{
 			MatchType:  RuleMerchantContains,

@@ -375,6 +375,10 @@ func TestCreateRefund_LinkedAndNetsOut(t *testing.T) {
 	if refund.Merchant != "淘宝闪购" {
 		t.Errorf("退款应复制商户名，实际 %q", refund.Merchant)
 	}
+	// 退款沿用原单分类（所有者反馈：退款后显示「未分类」）
+	if refund.CategoryID == nil || *refund.CategoryID != food.ID {
+		t.Errorf("退款应沿用原单分类 %d，实际 %v", food.ID, refund.CategoryID)
+	}
 
 	// 余额：退回 30 元
 	bal, _ := s.CurrentBalance(acc.ID)

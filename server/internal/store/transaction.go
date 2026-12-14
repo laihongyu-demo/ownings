@@ -258,10 +258,12 @@ func (s *Store) CreateRefund(in RefundInput) (*Transaction, error) {
 	res, err := s.db.Exec(
 		`INSERT INTO "transaction"
 		   (owner_id, account_id, occur_date, amount, direction, refund_of, merchant,
-		    raw_description, raw_category, memo, source, is_recurring, is_capital_expense, created_at)
-		 VALUES (1, ?, ?, ?, 'income', ?, ?, ?, ?, ?, 'manual', 0, 0, ?)`,
+		    raw_description, raw_category, category_id, memo, source, is_recurring,
+		    is_capital_expense, created_at)
+		 VALUES (1, ?, ?, ?, 'income', ?, ?, ?, ?, ?, ?, 'manual', 0, 0, ?)`,
 		orig.AccountID, in.OccurDate.UTC().Format(timeLayout), in.Amount, orig.ID,
 		orig.Merchant, orig.RawDescription, orig.RawCategory,
+		nullInt64(orig.CategoryID),
 		strings.TrimSpace(in.Memo), now,
 	)
 	if err != nil {
@@ -332,6 +334,15 @@ func (s *Store) UpdateTransaction(id int64, in UpdateTransactionInput) (*Transac
 		display, memo, nullInt64(category), id,
 	); err != nil {
 		return nil, fmt.Errorf("更新交易失败: %w", err)
+	}
+	// 退款沿用原单分类：原单改了分类，它名下的退款单跟着改，避免两处不一致。
+	if in.ClearCategory || in.CategoryID != nil {
+		if _, err := s.db.Exec(
+			`UPDATE "transaction" SET category_id = ? WHERE refund_of = ? AND deleted_at IS NULL`,
+			nullInt64(category), id,
+		); err != nil {
+			return nil, fmt.Errorf("同步退款分类失败: %w", err)
+		}
 	}
 	return s.GetTransaction(id)
 }
