@@ -359,8 +359,10 @@ type TransactionFilter struct {
 	From      *time.Time
 	To        *time.Time
 	TagID     *int64
-	Limit     int
-	Offset    int
+	// Q 是全局搜索词，匹配 自定义名称 / 平台商品名 / 商户名 / 备注
+	Q      string
+	Limit  int
+	Offset int
 }
 
 // ListTransactions 按条件分页查询，按发生时间倒序。
@@ -394,6 +396,12 @@ func (s *Store) ListTransactions(f TransactionFilter) ([]Transaction, error) {
 		where = append(where,
 			`EXISTS (SELECT 1 FROM transaction_tag tt WHERE tt.transaction_id = "transaction".id AND tt.tag_id = ?)`)
 		args = append(args, *f.TagID)
+	}
+	if q := strings.TrimSpace(f.Q); q != "" {
+		pattern := "%" + q + "%"
+		where = append(where,
+			`(display_name LIKE ? OR raw_description LIKE ? OR merchant LIKE ? OR memo LIKE ?)`)
+		args = append(args, pattern, pattern, pattern, pattern)
 	}
 	args = append(args, limit, f.Offset)
 

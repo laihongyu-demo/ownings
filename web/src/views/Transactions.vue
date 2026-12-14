@@ -13,6 +13,13 @@ const filterAccount = ref('')
 const filterCategory = ref('')
 const filterTag = ref('')
 const tags = ref([])
+// 全局搜索词（走后端 LIKE，匹配自定义名称/商品名/商户/备注）
+const search = ref('')
+// 批量操作选中的交易 id
+const selected = ref([])
+const batchTag = ref('')
+const batchCategory = ref('')
+let searchTimer = null
 // 正在行内编辑的交易 id（null 表示没有）
 const editingId = ref(null)
 const editForm = ref({ display_name: '', memo: '', category_id: '', tag_ids: [], new_tag: '' })
@@ -76,7 +83,7 @@ async function load() {
   try {
     const [accRes, txRes, catRes, tagRes] = await Promise.all([
       api.listAccounts(),
-      api.listTransactions({ limit: 100 }),
+      api.listTransactions({ limit: 200, q: search.value || undefined }),
       api.listCategories(),
       api.listTags(),
     ])
@@ -84,6 +91,8 @@ async function load() {
     transactions.value = txRes.transactions || []
     categories.value = catRes.categories || []
     tags.value = tagRes.tags || []
+    // 重新加载后清空选择，避免选中已不在列表里的交易
+    selected.value = []
     if (!form.value.account_id) {
       form.value.account_id = accounts.value.find((a) => a.is_active)?.id ?? ''
     }
@@ -91,6 +100,81 @@ async function load() {
     error.value = e.message
   } finally {
     loading.value = false
+  }
+}
+
+// 搜索防抖：输入停顿 300ms 才请求，避免逐字打请求
+watch(search, () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(load, 300)
+})
+
+// 按日期分组（列表已按时间倒序，这里保持顺序）
+const groups = computed(() => {
+  const out = []
+  for (const t of filtered.value) {
+    const key = fmtDate(t.occur_date)
+    let g = out[out.length - 1]
+    if (!g || g.date !== key) {
+      g = { date: key, items: [], expense: 0, income: 0 }
+      out.push(g)
+    }
+    g.items.push(t)
+    if (t.direction === 'expense') g.expense += t.amount_cents
+    if (t.direction === 'income' && !t.refund_of) g.income += t.amount_cents
+  }
+  return out
+})
+
+const allSelected = computed(
+  () => filtered.value.length > 0 && selected.value.length === filtered.value.length,
+)
+
+function toggleSelect(id) {
+  const i = selected.value.indexOf(id)
+  if (i >= 0) selected.value.splice(i, 1)
+  else selected.value.push(id)
+}
+
+function toggleSelectAll() {
+  if (allSelected.value) selected.value = []
+  else selected.value = filtered.value.map((t) => t.id)
+}
+
+async function batchDelete() {
+  if (selected.value.length === 0) return
+  if (!confirm(`把选中的 ${selected.value.length} 笔移入回收站？可在回收站恢复。`)) return
+  try {
+    await api.batchDeleteTransactions(selected.value)
+    await load()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function batchApplyCategory() {
+  if (!batchCategory.value || selected.value.length === 0) return
+  try {
+    if (batchCategory.value === '__clear__') {
+      await api.batchSetCategory(selected.value, { clear_category: true })
+    } else {
+      await api.batchSetCategory(selected.value, { category_id: Number(batchCategory.value) })
+    }
+    batchCategory.value = ''
+    await load()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function batchApplyTag(mode) {
+  if (!batchTag.value || selected.value.length === 0) return
+  try {
+    await api.batchSetTags(selected.value, { tag_ids: [Number(batchTag.value)], mode })
+    batchTag.value = ''
+    await load()
+  } catch (e) {
+    error.value = e.message
   }
 }
 
@@ -279,8 +363,18 @@ onMounted(load)
     <!-- 流水列表 -->
     <section class="card">
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-sm font-medium">流水</h2>
-        <div class="flex gap-2">
+        <h2 class="text-sm font-medium">
+          流水
+          <RouterLink to="/trash" class="ml-2 text-xs font-normal text-black/40 underline">
+            回收站
+          </RouterLink>
+        </h2>
+        <div class="flex flex-wrap gap-2">
+          <input
+            v-model="search"
+            class="input w-44 text-xs"
+            placeholder="搜索商户 / 商品 / 备注"
+          />
           <select v-model="filterAccount" class="input w-32 text-xs">
             <option value="">全部账户</option>
             <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.name }}</option>
@@ -301,10 +395,48 @@ onMounted(load)
       <p v-else-if="filtered.length === 0" class="py-6 text-center text-sm text-black/40">
         没有流水
       </p>
-      <ul v-else class="divide-y divide-black/5">
-        <li v-for="t in filtered" :key="t.id" class="group py-3">
+      <div v-else class="space-y-4">
+        <!-- 批量操作条 -->
+        <div v-if="selected.length" class="flex flex-wrap items-center gap-2 rounded-xl bg-ink/[0.04] p-2 text-xs">
+          <span class="text-black/60">已选 {{ selected.length }} 笔</span>
+          <select v-model="batchCategory" class="input w-32 !py-1 text-xs">
+            <option value="">批量改分类…</option>
+            <option value="__clear__">清空分类</option>
+            <option v-for="c in categories" :key="c.id" :value="c.id">{{ catalogLabel(c) }}</option>
+          </select>
+          <button v-if="batchCategory" class="text-black/60 underline" @click="batchApplyCategory">应用</button>
+          <select v-model="batchTag" class="input w-28 !py-1 text-xs">
+            <option value="">批量标签…</option>
+            <option v-for="tg in tags" :key="tg.id" :value="tg.id">{{ tg.name }}</option>
+          </select>
+          <button v-if="batchTag" class="text-black/60 underline" @click="batchApplyTag('add')">加上</button>
+          <button v-if="batchTag" class="text-black/60 underline" @click="batchApplyTag('remove')">去掉</button>
+          <button class="ml-auto text-rose-600" @click="batchDelete">移入回收站</button>
+          <button class="text-black/40" @click="selected = []">取消选择</button>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-black/40">
+          <input type="checkbox" :checked="allSelected" @change="toggleSelectAll" />
+          <span>全选</span>
+        </div>
+
+        <div v-for="g in groups" :key="g.date">
+          <div class="flex items-baseline justify-between border-b border-black/5 pb-1">
+            <span class="text-xs font-medium text-black/50">{{ g.date }}</span>
+            <span class="num text-xs text-black/40">
+              支出 {{ yuan(g.expense) }}<span v-if="g.income"> · 收入 {{ yuan(g.income) }}</span>
+            </span>
+          </div>
+          <ul class="divide-y divide-black/5">
+        <li v-for="t in g.items" :key="t.id" class="group py-3">
           <div class="flex items-start justify-between gap-3">
-            <div class="min-w-0">
+            <div class="flex min-w-0 items-start gap-2">
+              <input
+                type="checkbox"
+                class="mt-1"
+                :checked="selected.includes(t.id)"
+                @change="toggleSelect(t.id)"
+              />
+              <div class="min-w-0">
               <!-- 主行：描述性信息 -->
               <p class="truncate text-sm">
                 {{ headline(t) }}
@@ -347,6 +479,7 @@ onMounted(load)
               <p v-if="t.memo && t.memo !== headline(t)" class="mt-0.5 truncate text-xs text-black/30">
                 备注：{{ t.memo }}
               </p>
+              </div>
             </div>
             <div class="flex shrink-0 items-center gap-2">
               <span class="num text-sm font-medium" :class="directionClass[t.direction]">
@@ -430,6 +563,8 @@ onMounted(load)
           </div>
         </li>
       </ul>
+        </div>
+      </div>
     </section>
   </div>
 </template>

@@ -175,6 +175,9 @@ func (a *API) listTransactions(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.TagID = &id
 	}
+	if s := q.Get("q"); s != "" {
+		filter.Q = s
+	}
 
 	list, err := a.Store.ListTransactions(filter)
 	if err != nil {

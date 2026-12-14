@@ -67,6 +67,9 @@ func (a *API) Routes() http.Handler {
 	r.Route("/api/transactions", func(r chi.Router) {
 		r.Get("/", a.listTransactions)
 		r.Post("/", a.createTransaction)
+		r.Post("/batch/delete", a.batchDeleteTransactions)
+		r.Post("/batch/category", a.batchSetCategory)
+		r.Post("/batch/tags", a.batchSetTags)
 		r.Get("/{id}", a.getTransaction)
 		r.Patch("/{id}", a.updateTransaction)
 		r.Post("/{id}/refund", a.createRefund)
@@ -76,6 +79,7 @@ func (a *API) Routes() http.Handler {
 	r.Route("/api/trash", func(r chi.Router) {
 		r.Get("/", a.listTrash)
 		r.Put("/retention", a.updateRetention)
+		r.Post("/batch/restore", a.batchRestoreTransactions)
 		r.Post("/{id}/restore", a.restoreTransaction)
 		r.Delete("/{id}", a.purgeTransaction)
 	})

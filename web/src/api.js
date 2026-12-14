@@ -82,6 +82,20 @@ export const api = {
   deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
   refundTransaction: (id, payload) =>
     request(`/api/transactions/${id}/refund`, { method: 'POST', body: JSON.stringify(payload) }),
+  batchDeleteTransactions: (ids) =>
+    request('/api/transactions/batch/delete', { method: 'POST', body: JSON.stringify({ ids }) }),
+  batchSetCategory: (ids, payload) =>
+    request('/api/transactions/batch/category', {
+      method: 'POST',
+      body: JSON.stringify({ ids, ...payload }),
+    }),
+  batchSetTags: (ids, payload) =>
+    request('/api/transactions/batch/tags', {
+      method: 'POST',
+      body: JSON.stringify({ ids, ...payload }),
+    }),
+  batchRestoreTrash: (ids) =>
+    request('/api/trash/batch/restore', { method: 'POST', body: JSON.stringify({ ids }) }),
 
   // 统计
   stats: (params = {}) => {
@@ -121,6 +135,7 @@ export const api = {
   // 回收站
   listTrash: () => request('/api/trash'),
   restoreTransaction: (id) => request(`/api/trash/${id}/restore`, { method: 'POST' }),
+  purgeTransaction: (id) => request(`/api/trash/${id}`, { method: 'DELETE' }),
 
   // 配对与设备
   authState: () => request('/api/auth/state'),
