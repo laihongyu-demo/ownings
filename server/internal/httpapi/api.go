@@ -84,6 +84,12 @@ func (a *API) Routes() http.Handler {
 		r.Post("/", a.createTemplate)
 		r.Delete("/{id}", a.deleteTemplate)
 	})
+	r.Route("/api/tags", func(r chi.Router) {
+		r.Get("/", a.listTags)
+		r.Post("/", a.createTag)
+		r.Delete("/{id}", a.deleteTag)
+	})
+	r.Put("/api/transactions/{id}/tags", a.setTransactionTags)
 	r.Route("/api/import", func(r chi.Router) {
 		r.Post("/preview", a.importPreview)
 		r.Post("/commit", a.importCommit)

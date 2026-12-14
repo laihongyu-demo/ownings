@@ -358,6 +358,7 @@ type TransactionFilter struct {
 	AccountID *int64
 	From      *time.Time
 	To        *time.Time
+	TagID     *int64
 	Limit     int
 	Offset    int
 }
@@ -388,6 +389,11 @@ func (s *Store) ListTransactions(f TransactionFilter) ([]Transaction, error) {
 	if f.To != nil {
 		where = append(where, "occur_date <= ?")
 		args = append(args, f.To.UTC().Format(timeLayout))
+	}
+	if f.TagID != nil {
+		where = append(where,
+			`EXISTS (SELECT 1 FROM transaction_tag tt WHERE tt.transaction_id = "transaction".id AND tt.tag_id = ?)`)
+		args = append(args, *f.TagID)
 	}
 	args = append(args, limit, f.Offset)
 

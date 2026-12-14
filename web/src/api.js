@@ -103,6 +103,17 @@ export const api = {
   deleteRule: (id) => request(`/api/rules/${id}`, { method: 'DELETE' }),
   applyRules: () => request('/api/classify/apply', { method: 'POST' }),
 
+  // 标签
+  listTags: () => request('/api/tags'),
+  createTag: (name) =>
+    request('/api/tags', { method: 'POST', body: JSON.stringify({ name }) }),
+  deleteTag: (id) => request(`/api/tags/${id}`, { method: 'DELETE' }),
+  setTransactionTags: (id, tagIds) =>
+    request(`/api/transactions/${id}/tags`, {
+      method: 'PUT',
+      body: JSON.stringify({ tag_ids: tagIds }),
+    }),
+
   // 导入
   listImportFiles: () => request('/api/import/files'),
   undoImport: (id) => request(`/api/import/files/${id}/revoke`, { method: 'POST' }),

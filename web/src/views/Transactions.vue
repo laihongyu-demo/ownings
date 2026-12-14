@@ -11,9 +11,11 @@ const error = ref('')
 const saving = ref(false)
 const filterAccount = ref('')
 const filterCategory = ref('')
+const filterTag = ref('')
+const tags = ref([])
 // 正在行内编辑的交易 id（null 表示没有）
 const editingId = ref(null)
-const editForm = ref({ display_name: '', memo: '', category_id: '' })
+const editForm = ref({ display_name: '', memo: '', category_id: '', tag_ids: [], new_tag: '' })
 
 const form = ref({
   account_id: '',
@@ -63,6 +65,7 @@ const filtered = computed(() =>
     if (filterAccount.value && t.account_id !== Number(filterAccount.value)) return false
     if (filterCategory.value === 'uncategorized') return !t.category_id
     if (filterCategory.value && t.category_id !== Number(filterCategory.value)) return false
+    if (filterTag.value && !(t.tags || []).some((x) => x.id === Number(filterTag.value))) return false
     return true
   }),
 )
@@ -71,14 +74,16 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [accRes, txRes, catRes] = await Promise.all([
+    const [accRes, txRes, catRes, tagRes] = await Promise.all([
       api.listAccounts(),
       api.listTransactions({ limit: 100 }),
       api.listCategories(),
+      api.listTags(),
     ])
     accounts.value = accRes.accounts || []
     transactions.value = txRes.transactions || []
     categories.value = catRes.categories || []
+    tags.value = tagRes.tags || []
     if (!form.value.account_id) {
       form.value.account_id = accounts.value.find((a) => a.is_active)?.id ?? ''
     }
@@ -156,7 +161,29 @@ function startEdit(t) {
     display_name: t.display_name || '',
     memo: t.memo || '',
     category_id: t.category_id ? String(t.category_id) : '',
+    tag_ids: (t.tags || []).map((x) => x.id),
+    new_tag: '',
   }
+}
+
+// 行内新建标签并立即勾选
+async function addTagInEdit() {
+  const name = editForm.value.new_tag.trim()
+  if (!name) return
+  try {
+    const tag = await api.createTag(name)
+    if (!tags.value.some((x) => x.id === tag.id)) tags.value.push(tag)
+    if (!editForm.value.tag_ids.includes(tag.id)) editForm.value.tag_ids.push(tag.id)
+    editForm.value.new_tag = ''
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+function toggleTagInEdit(id) {
+  const i = editForm.value.tag_ids.indexOf(id)
+  if (i >= 0) editForm.value.tag_ids.splice(i, 1)
+  else editForm.value.tag_ids.push(id)
 }
 
 // 保存行内编辑：名称、分类、备注。归类改错了随时能再改。
@@ -173,6 +200,7 @@ async function saveEdit(t) {
       category_id: f.category_id ? Number(f.category_id) : null,
       clear_category: !f.category_id,
     })
+    await api.setTransactionTags(t.id, f.tag_ids)
     if (remember) {
       await api.setTransactionCategory(t.id, {
         category_id: Number(f.category_id),
@@ -262,6 +290,10 @@ onMounted(load)
             <option value="uncategorized">未分类</option>
             <option v-for="c in categories" :key="c.id" :value="c.id">{{ catalogLabel(c) }}</option>
           </select>
+          <select v-model="filterTag" class="input w-28 text-xs">
+            <option value="">全部标签</option>
+            <option v-for="tg in tags" :key="tg.id" :value="tg.id">{{ tg.name }}</option>
+          </select>
         </div>
       </div>
 
@@ -290,6 +322,12 @@ onMounted(load)
                   v-if="t.refund_of"
                   class="ml-1 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-600"
                   >退款 · 冲减原支出 #{{ t.refund_of }}</span
+                >
+                <span
+                  v-for="tg in t.tags || []"
+                  :key="tg.id"
+                  class="ml-1 rounded bg-violet-50 px-1.5 py-0.5 text-[10px] text-violet-600"
+                  >#{{ tg.name }}</span
                 >
               </p>
               <!-- 副行：元信息 -->
@@ -334,6 +372,39 @@ onMounted(load)
               <div class="sm:col-span-3">
                 <label class="label">备注</label>
                 <input v-model="editForm.memo" class="input" placeholder="可选" />
+              </div>
+              <div class="sm:col-span-3">
+                <label class="label">标签（可多个，仅用于筛选，不影响统计）</label>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    v-for="tg in tags"
+                    :key="tg.id"
+                    type="button"
+                    class="rounded-lg px-2 py-1 text-xs ring-1 transition"
+                    :class="
+                      editForm.tag_ids.includes(tg.id)
+                        ? 'bg-violet-100 text-violet-700 ring-violet-300'
+                        : 'bg-white text-black/50 ring-black/10'
+                    "
+                    @click="toggleTagInEdit(tg.id)"
+                  >
+                    #{{ tg.name }}
+                  </button>
+                  <input
+                    v-model="editForm.new_tag"
+                    class="input w-28 !py-1 text-xs"
+                    placeholder="新建标签"
+                    @keyup.enter="addTagInEdit"
+                  />
+                  <button
+                    v-if="editForm.new_tag.trim()"
+                    type="button"
+                    class="text-xs text-black/50 underline"
+                    @click="addTagInEdit"
+                  >
+                    添加
+                  </button>
+                </div>
               </div>
             </div>
             <div class="flex justify-end gap-2">

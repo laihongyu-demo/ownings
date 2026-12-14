@@ -11,22 +11,23 @@ import (
 
 // transactionDTO 是交易的对外表示。
 type transactionDTO struct {
-	ID             int64  `json:"id"`
-	AccountID      int64  `json:"account_id"`
-	OccurDate      string `json:"occur_date"`
-	Amount         int64  `json:"amount_cents"`
-	Direction      string `json:"direction"`
-	TransferPairID *int64 `json:"transfer_pair_id,omitempty"`
-	RefundOf       *int64 `json:"refund_of,omitempty"`
-	CategoryID     *int64 `json:"category_id,omitempty"`
-	Merchant       string `json:"merchant"`
-	RawDescription string `json:"raw_description"`
-	RawCategory    string `json:"raw_category"`
-	DisplayName    string `json:"display_name"`
-	Memo           string `json:"memo"`
-	Source         string `json:"source"`
-	IsRecurring    bool   `json:"is_recurring"`
-	IsTransfer     bool   `json:"is_transfer"`
+	ID             int64    `json:"id"`
+	AccountID      int64    `json:"account_id"`
+	OccurDate      string   `json:"occur_date"`
+	Amount         int64    `json:"amount_cents"`
+	Direction      string   `json:"direction"`
+	TransferPairID *int64   `json:"transfer_pair_id,omitempty"`
+	RefundOf       *int64   `json:"refund_of,omitempty"`
+	CategoryID     *int64   `json:"category_id,omitempty"`
+	Merchant       string   `json:"merchant"`
+	RawDescription string   `json:"raw_description"`
+	RawCategory    string   `json:"raw_category"`
+	DisplayName    string   `json:"display_name"`
+	Memo           string   `json:"memo"`
+	Source         string   `json:"source"`
+	IsRecurring    bool     `json:"is_recurring"`
+	IsTransfer     bool     `json:"is_transfer"`
+	Tags           []tagDTO `json:"tags,omitempty"`
 }
 
 func toTransactionDTO(t store.Transaction) transactionDTO {
@@ -166,15 +167,35 @@ func (a *API) listTransactions(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.To = &t
 	}
+	if raw := q.Get("tag_id"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "tag_id 非法")
+			return
+		}
+		filter.TagID = &id
+	}
 
 	list, err := a.Store.ListTransactions(filter)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// 批量取标签，避免列表页 N+1 查询
+	ids := make([]int64, 0, len(list))
+	for _, t := range list {
+		ids = append(ids, t.ID)
+	}
+	tagsMap, err := a.Store.TagsForTransactions(ids)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	out := make([]transactionDTO, 0, len(list))
 	for _, t := range list {
-		out = append(out, toTransactionDTO(t))
+		dto := toTransactionDTO(t)
+		dto.Tags = toTagDTOs(tagsMap[t.ID])
+		out = append(out, dto)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"transactions": out})
 }
