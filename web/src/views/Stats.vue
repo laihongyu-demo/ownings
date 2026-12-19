@@ -1,12 +1,15 @@
-﻿<script setup>
-import { onMounted, ref, computed } from 'vue'
+<script setup>
+import { onMounted, ref, computed, reactive } from 'vue'
 import { api, yuan, toLocalDate } from '../api.js'
 
 const from = ref(monthStart(0))
 const to = ref(monthEnd(0))
 const data = ref(null)
+const categories = ref([])
 const loading = ref(false)
 const error = ref('')
+// 展开的顶层分类 id 集合
+const expanded = reactive(new Set())
 
 function monthStart(offset) {
   const d = new Date()
@@ -17,15 +20,52 @@ function monthEnd(offset) {
   return toLocalDate(new Date(d.getFullYear(), d.getMonth() + offset + 1, 0))
 }
 
-const maxExpense = computed(() =>
-  Math.max(1, ...(data.value?.by_category || []).map((c) => c.expense_cents)),
-)
+const catName = (id) => categories.value.find((c) => c.id === id)?.name ?? ''
+
+// 按顶层分类汇总：默认视图就是「父级汇总」，点开才下钻到子级。
+const roots = computed(() => {
+  const rows = data.value?.by_category || []
+  const map = new Map()
+
+  for (const c of rows) {
+    const rootKey = c.root_id ?? 0
+    let group = map.get(rootKey)
+    if (!group) {
+      group = {
+        key: rootKey,
+        name: rootKey === 0 ? '未分类' : catName(rootKey) || `#${rootKey}`,
+        expense: 0,
+        income: 0,
+        children: [],
+      }
+      map.set(rootKey, group)
+    }
+    group.expense += c.expense_cents
+    group.income += c.income_cents
+    // 子级明细：不是根自身的那些行
+    if (c.category_id && c.category_id !== rootKey) group.children.push(c)
+  }
+
+  return [...map.values()].sort((a, b) => b.expense - a.expense)
+})
+
+const maxExpense = computed(() => Math.max(1, ...roots.value.map((r) => r.expense)))
+
+function toggle(key) {
+  if (expanded.has(key)) expanded.delete(key)
+  else expanded.add(key)
+}
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    data.value = await api.stats({ from: from.value, to: to.value })
+    const [s, cats] = await Promise.all([
+      api.stats({ from: from.value, to: to.value }),
+      api.listCategories(),
+    ])
+    data.value = s
+    categories.value = cats.categories || []
   } catch (e) {
     error.value = e.message
   } finally {
@@ -85,6 +125,9 @@ onMounted(load)
         <div>
           <p class="text-xs text-black/40">支出</p>
           <p class="num mt-1 text-xl font-semibold text-rose-600">{{ yuan(data.expense_cents) }}</p>
+          <p v-if="data.gross_expense_cents > data.expense_cents" class="num text-[11px] text-black/40">
+            毛额 {{ yuan(data.gross_expense_cents) }}
+          </p>
         </div>
         <div>
           <p class="text-xs text-black/40">净额</p>
@@ -94,25 +137,40 @@ onMounted(load)
 
       <section class="card">
         <h2 class="mb-3 text-sm font-medium">分类占比</h2>
-        <p v-if="data.by_category.length === 0" class="py-4 text-center text-sm text-black/40">
+        <p v-if="roots.length === 0" class="py-4 text-center text-sm text-black/40">
           该区间没有收支
         </p>
         <ul v-else class="space-y-2">
-          <li v-for="c in data.by_category" :key="c.name">
-            <div class="flex items-baseline justify-between text-xs">
-              <span>{{ c.name }}</span>
-              <span class="num text-black/50">{{ yuan(c.expense_cents) }}</span>
-            </div>
-            <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-black/5">
-              <div
-                class="h-full rounded-full bg-ink/70"
-                :style="{ width: Math.max(2, (c.expense_cents / maxExpense) * 100) + '%' }"
-              />
-            </div>
+          <li v-for="r in roots" :key="r.key">
+            <button class="block w-full text-left" @click="toggle(r.key)">
+              <div class="flex items-baseline justify-between text-xs">
+                <span>
+                  <span v-if="r.children.length" class="mr-1 text-black/30">
+                    {{ expanded.has(r.key) ? '▾' : '▸' }}
+                  </span>
+                  {{ r.name }}
+                </span>
+                <span class="num text-black/50">{{ yuan(r.expense) }}</span>
+              </div>
+              <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-black/5">
+                <div
+                  class="h-full rounded-full bg-ink/70"
+                  :style="{ width: Math.max(2, (r.expense / maxExpense) * 100) + '%' }"
+                />
+              </div>
+            </button>
+
+            <!-- 下钻：子分类明细 -->
+            <ul v-if="expanded.has(r.key) && r.children.length" class="mt-1.5 space-y-1 pl-4">
+              <li v-for="c in r.children" :key="c.name" class="flex items-baseline justify-between text-xs text-black/50">
+                <span>└ {{ c.name }}</span>
+                <span class="num">{{ yuan(c.expense_cents) }}</span>
+              </li>
+            </ul>
           </li>
         </ul>
         <p class="mt-3 text-xs text-black/40">
-          提示：未分类占比高时，去「流水」给商户归类并勾选记住规则，下次会自动归好。
+          提示：分类按父级汇总显示，点击可展开子级。未分类占比高时，去「流水」给商户归类并勾选记住规则。
         </p>
       </section>
 

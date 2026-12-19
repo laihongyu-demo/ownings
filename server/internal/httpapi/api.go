@@ -46,27 +46,45 @@ func (a *API) Routes() http.Handler {
 		r.Delete("/", a.revokeAllDevices)
 		r.Delete("/{id}", a.revokeDevice)
 	})
+	r.Route("/api/account-groups", func(r chi.Router) {
+		r.Get("/", a.listAccountGroups)
+		r.Post("/", a.createAccountGroup)
+		r.Patch("/{id}", a.updateAccountGroup)
+		r.Delete("/{id}", a.deleteAccountGroup)
+		r.Get("/{id}/rules", a.listAccountMapRules)
+		r.Post("/{id}/rules", a.createAccountMapRule)
+	})
+	r.Delete("/api/account-map-rules/{id}", a.deleteAccountMapRule)
 	r.Route("/api/accounts", func(r chi.Router) {
 		r.Get("/", a.listAccounts)
 		r.Post("/", a.createAccount)
+		r.Patch("/{id}", a.updateAccount)
 		r.Get("/{id}/balance", a.accountBalance)
 		r.Post("/{id}/deactivate", a.deactivate)
 		r.Post("/{id}/activate", a.activate)
 		r.Patch("/{id}/opening", a.updateOpening)
 		r.Post("/{id}/reconcile", a.reconcile)
+		r.Get("/{id}/snapshots", a.listSnapshots)
+		r.Post("/{id}/snapshots", a.addSnapshot)
 	})
 	r.Get("/api/reconciliations", a.listReconciliations)
 	r.Post("/api/reconciliations/{id}/adjust", a.adjustReconcile)
 	r.Route("/api/transactions", func(r chi.Router) {
 		r.Get("/", a.listTransactions)
 		r.Post("/", a.createTransaction)
+		r.Post("/batch/delete", a.batchDeleteTransactions)
+		r.Post("/batch/category", a.batchSetCategory)
+		r.Post("/batch/tags", a.batchSetTags)
 		r.Get("/{id}", a.getTransaction)
+		r.Patch("/{id}", a.updateTransaction)
+		r.Post("/{id}/refund", a.createRefund)
 		r.Delete("/{id}", a.deleteTransaction)
 	})
 	r.Post("/api/transfers", a.createTransfer)
 	r.Route("/api/trash", func(r chi.Router) {
 		r.Get("/", a.listTrash)
 		r.Put("/retention", a.updateRetention)
+		r.Post("/batch/restore", a.batchRestoreTransactions)
 		r.Post("/{id}/restore", a.restoreTransaction)
 		r.Delete("/{id}", a.purgeTransaction)
 	})
@@ -75,6 +93,18 @@ func (a *API) Routes() http.Handler {
 		r.Post("/", a.createTemplate)
 		r.Delete("/{id}", a.deleteTemplate)
 	})
+	r.Route("/api/tags", func(r chi.Router) {
+		r.Get("/", a.listTags)
+		r.Post("/", a.createTag)
+		r.Delete("/{id}", a.deleteTag)
+	})
+	r.Route("/api/reminders", func(r chi.Router) {
+		r.Get("/", a.listReminders)
+		r.Post("/{id}/status", a.setReminderStatus)
+	})
+	r.Get("/api/config/repayment-remind-days", a.getRepaymentConfig)
+	r.Put("/api/config/repayment-remind-days", a.setRepaymentConfig)
+	r.Put("/api/transactions/{id}/tags", a.setTransactionTags)
 	r.Route("/api/import", func(r chi.Router) {
 		r.Post("/preview", a.importPreview)
 		r.Post("/commit", a.importCommit)
@@ -116,6 +146,11 @@ type accountDTO struct {
 	Currency       string `json:"currency"`
 	OpeningBalance int64  `json:"opening_balance_cents"`
 	OpeningDate    string `json:"opening_date"`
+	Description    string `json:"description"`
+	GroupID        *int64 `json:"group_id,omitempty"`
+	BillingDay     *int   `json:"billing_day,omitempty"`
+	DueDay         *int   `json:"due_day,omitempty"`
+	BalanceMode    string `json:"balance_mode"`
 	IsActive       bool   `json:"is_active"`
 	Balance        int64  `json:"balance_cents"`
 }
@@ -144,6 +179,11 @@ type createAccountRequest struct {
 	Type           string `json:"type"`
 	OpeningBalance int64  `json:"opening_balance_cents"`
 	OpeningDate    string `json:"opening_date"`
+	Description    string `json:"description"`
+	GroupID        *int64 `json:"group_id"`
+	BillingDay     *int   `json:"billing_day"`
+	DueDay         *int   `json:"due_day"`
+	BalanceMode    string `json:"balance_mode"`
 }
 
 func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
@@ -157,11 +197,23 @@ func (a *API) createAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// 0 视为「未设置账期」
+	if req.BillingDay != nil && *req.BillingDay == 0 {
+		req.BillingDay = nil
+	}
+	if req.DueDay != nil && *req.DueDay == 0 {
+		req.DueDay = nil
+	}
 	acc, err := a.Store.CreateAccount(store.CreateAccountInput{
 		Name:           req.Name,
 		Type:           store.AccountType(req.Type),
 		OpeningBalance: req.OpeningBalance,
 		OpeningDate:    openingDate,
+		Description:    req.Description,
+		GroupID:        req.GroupID,
+		BillingDay:     req.BillingDay,
+		DueDay:         req.DueDay,
+		BalanceMode:    req.BalanceMode,
 	})
 	if err != nil {
 		writeStoreError(w, err)
@@ -268,9 +320,61 @@ func toDTO(a store.Account, balance int64) accountDTO {
 		Currency:       a.Currency,
 		OpeningBalance: a.OpeningBalance,
 		OpeningDate:    a.OpeningDate.Format("2006-01-02"),
+		Description:    a.Description,
+		GroupID:        a.GroupID,
+		BillingDay:     a.BillingDay,
+		DueDay:         a.DueDay,
+		BalanceMode:    a.BalanceMode,
 		IsActive:       a.IsActive,
 		Balance:        balance,
 	}
+}
+
+type updateAccountRequest struct {
+	Name        *string `json:"name"`
+	Type        *string `json:"type"`
+	Description *string `json:"description"`
+	GroupID     *int64  `json:"group_id"`
+	ClearGroup  bool    `json:"clear_group"`
+	BillingDay  *int    `json:"billing_day"`
+	DueDay      *int    `json:"due_day"`
+	BalanceMode *string `json:"balance_mode"`
+}
+
+// updateAccount 编辑账户名称、类型与描述。
+func (a *API) updateAccount(w http.ResponseWriter, r *http.Request) {
+	id, err := idParam(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var req updateAccountRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "请求体不是合法 JSON: "+err.Error())
+		return
+	}
+
+	in := store.UpdateAccountInput{
+		Name: req.Name, Description: req.Description,
+		GroupID: req.GroupID, ClearGroup: req.ClearGroup,
+		BillingDay: req.BillingDay, DueDay: req.DueDay,
+		BalanceMode: req.BalanceMode,
+	}
+	if req.Type != nil {
+		t := store.AccountType(*req.Type)
+		in.Type = &t
+	}
+	acc, err := a.Store.UpdateAccount(id, in)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	bal, err := a.Store.CurrentBalance(id)
+	if err != nil {
+		writeStoreError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toDTO(*acc, bal))
 }
 
 // parseDate 接受 "2006-01-02" 或 RFC3339。

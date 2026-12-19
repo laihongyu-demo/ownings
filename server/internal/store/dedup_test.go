@@ -34,7 +34,7 @@ func insertNamedTx(t *testing.T, d *sql.DB, accountID int64, date time.Time, amo
 // 两边商户名对不上，只能靠通道名识别，属于弱匹配，必须人工确认。
 func TestScanDuplicates_ChannelNameIsWeak(t *testing.T) {
 	d, s := setup(t)
-	alipay := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	alipay := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	bank := mustCreateAccount(t, s, store.AccountDebit, 0)
 
 	day := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
@@ -61,7 +61,7 @@ func TestScanDuplicates_ChannelNameIsWeak(t *testing.T) {
 
 func TestScanDuplicates_StrongMerchantAutoMarks(t *testing.T) {
 	d, s := setup(t)
-	a := mustCreateAccount(t, s, store.AccountWechat, 0)
+	a := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	b := mustCreateAccount(t, s, store.AccountDebit, 0)
 
 	day := time.Date(2026, 11, 7, 14, 19, 16, 0, time.UTC)
@@ -95,7 +95,7 @@ func TestScanDuplicates_StrongMerchantAutoMarks(t *testing.T) {
 func TestScanDuplicates_TransferPairExcluded(t *testing.T) {
 	_, s := setup(t)
 	from := mustCreateAccount(t, s, store.AccountDebit, 100000)
-	to := mustCreateAccount(t, s, store.AccountWechat, 0)
+	to := mustCreateAccount(t, s, store.AccountPlatform, 0)
 
 	if _, _, err := s.CreateTransfer(store.TransferInput{
 		FromAccountID: from.ID,
@@ -117,7 +117,7 @@ func TestScanDuplicates_TransferPairExcluded(t *testing.T) {
 
 func TestScanDuplicates_WindowBoundary(t *testing.T) {
 	d, s := setup(t)
-	a := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	a := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	b := mustCreateAccount(t, s, store.AccountDebit, 0)
 
 	day := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -140,7 +140,7 @@ func TestScanDuplicates_WindowBoundary(t *testing.T) {
 
 func TestScanDuplicates_DifferentAmountNotMatched(t *testing.T) {
 	d, s := setup(t)
-	a := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	a := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	b := mustCreateAccount(t, s, store.AccountDebit, 0)
 
 	day := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -156,7 +156,7 @@ func TestScanDuplicates_DifferentAmountNotMatched(t *testing.T) {
 
 func TestApplyAndUndoDedup(t *testing.T) {
 	d, s := setup(t)
-	a := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	a := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	b := mustCreateAccount(t, s, store.AccountDebit, 0)
 
 	day := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
@@ -189,7 +189,7 @@ func TestApplyAndUndoDedup(t *testing.T) {
 
 func TestApplyDedup_RejectsInvalid(t *testing.T) {
 	d, s := setup(t)
-	a := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	a := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	b := mustCreateAccount(t, s, store.AccountDebit, 0)
 	day := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	id1 := insertNamedTx(t, d, a.ID, day, 100, "expense", "x", "")
@@ -208,7 +208,7 @@ func TestApplyDedup_RejectsInvalid(t *testing.T) {
 func TestApplyDedup_RejectsTransfer(t *testing.T) {
 	_, s := setup(t)
 	from := mustCreateAccount(t, s, store.AccountDebit, 100000)
-	to := mustCreateAccount(t, s, store.AccountWechat, 0)
+	to := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	f, _, err := s.CreateTransfer(store.TransferInput{
 		FromAccountID: from.ID, ToAccountID: to.ID, Amount: 1000,
 		OccurDate: time.Date(2026, 10, 6, 11, 0, 0, 0, time.UTC),
@@ -224,7 +224,7 @@ func TestApplyDedup_RejectsTransfer(t *testing.T) {
 // 统计口径三处过滤：软删除、重复、转账。
 func TestSumForStatistics_FiltersAll(t *testing.T) {
 	d, s := setup(t)
-	a := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	a := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	b := mustCreateAccount(t, s, store.AccountDebit, 0)
 	c := mustCreateAccount(t, s, store.AccountCash, 0)
 

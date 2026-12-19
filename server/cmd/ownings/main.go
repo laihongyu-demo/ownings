@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/laihongyu-demo/ownings/server/internal/db"
@@ -74,11 +75,16 @@ func dataDir(flagValue string) (string, error) {
 }
 
 func cmdMigrate(args []string) error {
+	// Go 的 flag 包遇到第一个非 flag 参数就停止解析，而子命令必然是个非 flag 参数。
+	// 若直接 fs.Parse(args)，`migrate status --data X` 里的 --data 会被静默丢弃，
+	// 导致命令跑在默认的 data 目录上——这种"参数被忽略"的 bug 极难察觉。
+	// 因此先把子命令摘出来，再解析剩下的参数，两种书写顺序都支持。
+	sub, rest := splitMigrateArgs(args)
+
 	fs := flag.NewFlagSet("migrate", flag.ExitOnError)
 	data := fs.String("data", "data", "数据目录")
-	_ = fs.Parse(args)
+	_ = fs.Parse(rest)
 
-	sub := fs.Arg(0)
 	if sub == "" {
 		return fmt.Errorf("缺少子命令，可选 status / up / down")
 	}
@@ -125,8 +131,8 @@ func cmdMigrate(args []string) error {
 
 	case "down":
 		steps := 0
-		if rest := fs.Arg(1); rest != "" {
-			if _, err := fmt.Sscanf(rest, "%d", &steps); err != nil {
+		if raw := fs.Arg(0); raw != "" {
+			if _, err := fmt.Sscanf(raw, "%d", &steps); err != nil {
 				return fmt.Errorf("down 的参数应为整数: %w", err)
 			}
 		}
@@ -141,6 +147,33 @@ func cmdMigrate(args []string) error {
 	default:
 		return fmt.Errorf("未知子命令 %q，可选 status / up / down", sub)
 	}
+}
+
+// splitMigrateArgs 把参数拆成「子命令」「位置参数」「flag」三部分，
+// 并把 flag 排在位置参数之前 —— Go 的 flag 解析遇到第一个位置参数就停下，
+// 否则 `migrate down 1 --data X` 里的 --data 会被静默忽略（曾因此误回滚真实库）。
+// 支持：`migrate up --data X`、`migrate --data X up`、`migrate down 1 --data X`。
+func splitMigrateArgs(args []string) (sub string, rest []string) {
+	var flags, positionals []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			// 形如 --data X 的 flag，把下一个 token 当作它的值
+			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				flags = append(flags, args[i+1])
+				i++
+			}
+			continue
+		}
+		positionals = append(positionals, a)
+	}
+	if len(positionals) > 0 {
+		sub = positionals[0]
+		positionals = positionals[1:]
+	}
+	rest = append(append([]string{}, flags...), positionals...)
+	return sub, rest
 }
 
 func versionLabel(v int) string {

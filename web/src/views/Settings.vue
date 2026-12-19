@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { onMounted, ref } from 'vue'
 import { api, fmtDateTime } from '../api.js'
 
@@ -7,6 +7,42 @@ const devices = ref([])
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
+const reminders = ref([])
+const reminderDays = ref(7)
+const reminderSaving = ref(false)
+
+async function loadReminders() {
+  try {
+    const [r, cfg] = await Promise.all([api.listReminders('pending'), api.getRepaymentConfig()])
+    reminders.value = r.reminders || []
+    reminderDays.value = cfg.days ?? 7
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function markReminder(rem, status) {
+  try {
+    await api.setReminderStatus(rem.id, status)
+    await loadReminders()
+  } catch (e) {
+    error.value = e.message
+  }
+}
+
+async function saveReminderDays() {
+  reminderSaving.value = true
+  error.value = ''
+  try {
+    await api.setRepaymentConfig(Number(reminderDays.value))
+    message.value = '已保存还款提醒设置'
+    await loadReminders()
+  } catch (e) {
+    error.value = e.message
+  } finally {
+    reminderSaving.value = false
+  }
+}
 
 async function loadDevices() {
   try {
@@ -56,7 +92,10 @@ function fmt(t) {
   return fmtDateTime(t)
 }
 
-onMounted(loadDevices)
+onMounted(() => {
+  loadDevices()
+  loadReminders()
+})
 </script>
 
 <template>
@@ -118,6 +157,50 @@ onMounted(loadDevices)
           >
             吊销
           </button>
+        </li>
+      </ul>
+    </section>
+
+    <!-- 提醒中心 -->
+    <section class="card">
+      <h2 class="text-sm font-medium">提醒中心</h2>
+      <p class="mt-1 text-xs text-black/50">
+        信用卡还款提醒：按各账户的「还款日」提前
+        <input
+          v-model="reminderDays"
+          type="number"
+          min="0"
+          max="60"
+          class="input mx-1 w-14 inline-block !py-0.5 text-center text-xs"
+        />
+        天提醒，默认 7 天。
+        <button
+          class="ml-1 text-xs text-black/50 underline"
+          :disabled="reminderSaving"
+          @click="saveReminderDays"
+        >
+          保存
+        </button>
+      </p>
+
+      <p v-if="reminders.length === 0" class="py-4 text-center text-sm text-black/40">
+        暂无待处理提醒
+      </p>
+      <ul v-else class="mt-3 divide-y divide-black/5">
+        <li v-for="rem in reminders" :key="rem.id" class="flex items-center justify-between py-2.5">
+          <div>
+            <p class="text-sm">
+              <span class="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-700">
+                {{ rem.type === 'repayment' ? '还款提醒' : rem.type }}
+              </span>
+              <span class="ml-2">{{ rem.ref_name || `#${rem.ref_id}` }}</span>
+            </p>
+            <p class="mt-0.5 text-xs text-black/50">还款日 {{ rem.trigger_date }}</p>
+          </div>
+          <div class="flex shrink-0 gap-2 text-xs">
+            <button class="text-black/50 underline" @click="markReminder(rem, 'done')">已处理</button>
+            <button class="text-black/30" @click="markReminder(rem, 'ignored')">忽略</button>
+          </div>
         </li>
       </ul>
     </section>

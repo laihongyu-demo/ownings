@@ -34,6 +34,8 @@ type Transaction struct {
 	CategoryID     *int64
 	Merchant       string
 	RawDescription string
+	RawCategory    string
+	DisplayName    string
 	Memo           string
 	Source         string
 	IsRecurring    bool
@@ -211,9 +213,143 @@ func (s *Store) GetTransaction(id int64) (*Transaction, error) {
 	return t, err
 }
 
+// RefundInput 是登记退款入参。
+type RefundInput struct {
+	OriginalID int64 // 被退款的支出
+	Amount     int64 // 退款金额（分），可小于原支出
+	OccurDate  time.Time
+	Memo       string
+}
+
+// CreateRefund 为一笔支出登记退款（需求 7.1.2）。
+//
+// 退款是**收入方向**的独立交易，refund_of 指向原支出；
+// 统计时按冲减口径处理（原支出 − 退款），不影响真实余额（钱确实回来了）。
+func (s *Store) CreateRefund(in RefundInput) (*Transaction, error) {
+	if in.Amount <= 0 {
+		return nil, fmt.Errorf("%w: 退款金额必须大于 0", ErrInvalid)
+	}
+	if in.OccurDate.IsZero() {
+		return nil, fmt.Errorf("%w: 退款日期不能为空", ErrInvalid)
+	}
+	orig, err := s.GetTransaction(in.OriginalID)
+	if err != nil {
+		return nil, err
+	}
+	if orig.DeletedAt != nil {
+		return nil, fmt.Errorf("%w: 原交易在回收站中，不能登记退款", ErrInvalid)
+	}
+	if orig.Direction != DirExpense {
+		return nil, fmt.Errorf("%w: 只能对支出登记退款", ErrInvalid)
+	}
+
+	var refunded int64
+	if err := s.db.QueryRow(
+		`SELECT COALESCE(SUM(amount), 0) FROM "transaction"
+		  WHERE refund_of = ? AND deleted_at IS NULL`, orig.ID).Scan(&refunded); err != nil {
+		return nil, err
+	}
+	if refunded+in.Amount > orig.Amount {
+		return nil, fmt.Errorf("%w: 累计退款 %d 分超过原支出 %d 分（已退 %d）",
+			ErrInvalid, refunded+in.Amount, orig.Amount, refunded)
+	}
+
+	now := time.Now().UTC().Format(timeLayout)
+	res, err := s.db.Exec(
+		`INSERT INTO "transaction"
+		   (owner_id, account_id, occur_date, amount, direction, refund_of, merchant,
+		    raw_description, raw_category, category_id, memo, source, is_recurring,
+		    is_capital_expense, created_at)
+		 VALUES (1, ?, ?, ?, 'income', ?, ?, ?, ?, ?, ?, 'manual', 0, 0, ?)`,
+		orig.AccountID, in.OccurDate.UTC().Format(timeLayout), in.Amount, orig.ID,
+		orig.Merchant, orig.RawDescription, orig.RawCategory,
+		nullInt64(orig.CategoryID),
+		strings.TrimSpace(in.Memo), now,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("写入退款失败: %w", err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetTransaction(id)
+}
+
+// RefundedCents 返回某笔支出已被退款的累计金额。
+func (s *Store) RefundedCents(originalID int64) (int64, error) {
+	var sum int64
+	err := s.db.QueryRow(
+		`SELECT COALESCE(SUM(amount), 0) FROM "transaction"
+		  WHERE refund_of = ? AND deleted_at IS NULL`, originalID).Scan(&sum)
+	return sum, err
+}
+
+// UpdateTransactionInput 是交易编辑入参。nil 表示不修改。
+type UpdateTransactionInput struct {
+	// DisplayName 是用户自定义名称；指向空串表示清除。
+	DisplayName *string
+	// Memo 是用户备注。
+	Memo *string
+	// CategoryID 非 nil 时设置分类；ClearCategory 为 true 时清空分类。
+	CategoryID    *int64
+	ClearCategory bool
+}
+
+// UpdateTransaction 编辑一笔交易的用户侧字段。
+//
+// 刻意不修改 occur_date / amount / direction / account_id：
+// 这些是账目事实，改它们等于改账，应走删除重建而不是静默覆盖。
+// 平台字段（raw_description / raw_category）同样不在此处改——重导会覆盖它们。
+func (s *Store) UpdateTransaction(id int64, in UpdateTransactionInput) (*Transaction, error) {
+	current, err := s.GetTransaction(id)
+	if err != nil {
+		return nil, err
+	}
+	if current.DeletedAt != nil {
+		return nil, fmt.Errorf("%w: 该交易在回收站中，无法编辑", ErrInvalid)
+	}
+
+	display := current.DisplayName
+	if in.DisplayName != nil {
+		display = strings.TrimSpace(*in.DisplayName)
+	}
+	memo := current.Memo
+	if in.Memo != nil {
+		memo = strings.TrimSpace(*in.Memo)
+	}
+
+	category := current.CategoryID
+	if in.ClearCategory {
+		category = nil
+	} else if in.CategoryID != nil {
+		if _, err := s.GetCategory(*in.CategoryID); err != nil {
+			return nil, fmt.Errorf("%w: 分类 %d 不存在", ErrInvalid, *in.CategoryID)
+		}
+		category = in.CategoryID
+	}
+
+	if _, err := s.db.Exec(
+		`UPDATE "transaction" SET display_name = ?, memo = ?, category_id = ? WHERE id = ?`,
+		display, memo, nullInt64(category), id,
+	); err != nil {
+		return nil, fmt.Errorf("更新交易失败: %w", err)
+	}
+	// 退款沿用原单分类：原单改了分类，它名下的退款单跟着改，避免两处不一致。
+	if in.ClearCategory || in.CategoryID != nil {
+		if _, err := s.db.Exec(
+			`UPDATE "transaction" SET category_id = ? WHERE refund_of = ? AND deleted_at IS NULL`,
+			nullInt64(category), id,
+		); err != nil {
+			return nil, fmt.Errorf("同步退款分类失败: %w", err)
+		}
+	}
+	return s.GetTransaction(id)
+}
+
 const transactionColumns = `
 SELECT id, owner_id, account_id, occur_date, amount, direction, transfer_pair_id,
-       refund_of, category_id, merchant, raw_description, memo, source,
+       refund_of, category_id, merchant, raw_description, raw_category, display_name, memo, source,
        is_recurring, duplicate_of, deleted_at, created_at
   FROM "transaction"`
 
@@ -222,8 +358,11 @@ type TransactionFilter struct {
 	AccountID *int64
 	From      *time.Time
 	To        *time.Time
-	Limit     int
-	Offset    int
+	TagID     *int64
+	// Q 是全局搜索词，匹配 自定义名称 / 平台商品名 / 商户名 / 备注
+	Q      string
+	Limit  int
+	Offset int
 }
 
 // ListTransactions 按条件分页查询，按发生时间倒序。
@@ -252,6 +391,17 @@ func (s *Store) ListTransactions(f TransactionFilter) ([]Transaction, error) {
 	if f.To != nil {
 		where = append(where, "occur_date <= ?")
 		args = append(args, f.To.UTC().Format(timeLayout))
+	}
+	if f.TagID != nil {
+		where = append(where,
+			`EXISTS (SELECT 1 FROM transaction_tag tt WHERE tt.transaction_id = "transaction".id AND tt.tag_id = ?)`)
+		args = append(args, *f.TagID)
+	}
+	if q := strings.TrimSpace(f.Q); q != "" {
+		pattern := "%" + q + "%"
+		where = append(where,
+			`(display_name LIKE ? OR raw_description LIKE ? OR merchant LIKE ? OR memo LIKE ?)`)
+		args = append(args, pattern, pattern, pattern, pattern)
 	}
 	args = append(args, limit, f.Offset)
 
@@ -289,7 +439,8 @@ func scanTransaction(r rowScanner) (*Transaction, error) {
 		isRecur    int
 	)
 	if err := r.Scan(&t.ID, &t.OwnerID, &t.AccountID, &occurDate, &t.Amount, &dir,
-		&transfer, &refundOf, &categoryID, &t.Merchant, &t.RawDescription, &t.Memo,
+		&transfer, &refundOf, &categoryID, &t.Merchant, &t.RawDescription, &t.RawCategory,
+		&t.DisplayName, &t.Memo,
 		&t.Source, &isRecur, &duplicate, &deletedAt, &createdAt); err != nil {
 		return nil, err
 	}
@@ -438,6 +589,22 @@ func nullInt64(p *int64) any {
 		return nil
 	}
 	return *p
+}
+
+// nullInt 把 *int 转成可写库的 NULL/值。
+func nullInt(p *int) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// balanceModeOrDefault 归一账户余额模式，未知值一律视为 ledger。
+func balanceModeOrDefault(mode string) string {
+	if mode == BalanceModeSnapshot {
+		return BalanceModeSnapshot
+	}
+	return BalanceModeLedger
 }
 
 func fromNullInt64(v sql.NullInt64) *int64 {

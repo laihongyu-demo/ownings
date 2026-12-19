@@ -183,6 +183,15 @@ func Up(db *sql.DB, opts UpOptions) ([]int, error) {
 
 // applyOne 在单个事务内执行一个版本，并登记到 schema_migrations。
 func applyOne(db *sql.DB, m Migration, now time.Time) error {
+	// 有些迁移需要重建表（SQLite 不支持修改 CHECK 约束，只能建新表、拷贝、删旧表）。
+	// 外键开启时 DROP TABLE 会触发约束失败或级联删除，SQLite 官方建议重建期间关闭外键。
+	// 必须在事务外设置：事务内 PRAGMA foreign_keys 是空操作。
+	// 本项目的连接池固定单连接（db.Open 中 SetMaxOpenConns(1)），因此设置对本事务有效。
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer func() { _, _ = db.Exec(`PRAGMA foreign_keys = ON`) }()
+
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -201,7 +210,24 @@ func applyOne(db *sql.DB, m Migration, now time.Time) error {
 	); err != nil {
 		return fmt.Errorf("登记迁移版本失败: %w", err)
 	}
+	// 重建表后做一次完整性检查，不通过就回滚整个版本
+	if err := checkForeignKeys(tx); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// checkForeignKeys 在事务内检查外键完整性（PRAGMA foreign_key_check 与 PRAGMA foreign_keys 开关无关）。
+func checkForeignKeys(tx *sql.Tx) error {
+	rows, err := tx.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		return fmt.Errorf("外键完整性检查失败: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	if rows.Next() {
+		return fmt.Errorf("迁移后存在外键完整性违例，已回滚")
+	}
+	return rows.Err()
 }
 
 // Down 回滚最近 steps 个版本（steps<=0 表示全部）。
@@ -235,6 +261,10 @@ func Down(db *sql.DB, steps int) ([]int, error) {
 
 	var done []int
 	for _, m := range appliedList {
+		// 与 applyOne 同理：回滚重建表的迁移需要临时关闭外键
+		if _, err := db.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+			return done, err
+		}
 		tx, err := db.Begin()
 		if err != nil {
 			return done, err
@@ -249,9 +279,16 @@ func Down(db *sql.DB, steps int) ([]int, error) {
 			_ = tx.Rollback()
 			return done, err
 		}
+		if err := checkForeignKeys(tx); err != nil {
+			_ = tx.Rollback()
+			_, _ = db.Exec(`PRAGMA foreign_keys = ON`)
+			return done, fmt.Errorf("回滚 V%04d 后外键完整性检查失败: %w", m.Version, err)
+		}
 		if err := tx.Commit(); err != nil {
+			_, _ = db.Exec(`PRAGMA foreign_keys = ON`)
 			return done, err
 		}
+		_, _ = db.Exec(`PRAGMA foreign_keys = ON`)
 		done = append(done, m.Version)
 	}
 	return done, nil

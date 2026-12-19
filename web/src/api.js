@@ -43,8 +43,29 @@ export const api = {
   // 账户
   listAccounts: () => request('/api/accounts'),
   createAccount: (payload) => request('/api/accounts', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAccount: (id, payload) =>
+    request(`/api/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+
+  // 账户分组
+  listAccountGroups: () => request('/api/account-groups'),
+  createAccountGroup: (payload) =>
+    request('/api/account-groups', { method: 'POST', body: JSON.stringify(payload) }),
+  updateAccountGroup: (id, payload) =>
+    request(`/api/account-groups/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteAccountGroup: (id) => request(`/api/account-groups/${id}`, { method: 'DELETE' }),
+  listAccountMapRules: (groupId) => request(`/api/account-groups/${groupId}/rules`),
+  createAccountMapRule: (groupId, payload) =>
+    request(`/api/account-groups/${groupId}/rules`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteAccountMapRule: (id) => request(`/api/account-map-rules/${id}`, { method: 'DELETE' }),
+
   balanceAsOf: (id, asOf) =>
     request(`/api/accounts/${id}/balance${asOf ? `?asOf=${encodeURIComponent(asOf)}` : ''}`),
+  listSnapshots: (id) => request(`/api/accounts/${id}/snapshots`),
+  addSnapshot: (id, payload) =>
+    request(`/api/accounts/${id}/snapshots`, { method: 'POST', body: JSON.stringify(payload) }),
   deactivate: (id) => request(`/api/accounts/${id}/deactivate`, { method: 'POST' }),
   activate: (id) => request(`/api/accounts/${id}/activate`, { method: 'POST' }),
   reconcile: (id, payload) =>
@@ -61,7 +82,30 @@ export const api = {
   },
   createTransaction: (payload) =>
     request('/api/transactions', { method: 'POST', body: JSON.stringify(payload) }),
+  updateTransaction: (id, payload) =>
+    request(`/api/transactions/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  setTransactionCategory: (id, payload) =>
+    request(`/api/transactions/${id}/category`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   deleteTransaction: (id) => request(`/api/transactions/${id}`, { method: 'DELETE' }),
+  refundTransaction: (id, payload) =>
+    request(`/api/transactions/${id}/refund`, { method: 'POST', body: JSON.stringify(payload) }),
+  batchDeleteTransactions: (ids) =>
+    request('/api/transactions/batch/delete', { method: 'POST', body: JSON.stringify({ ids }) }),
+  batchSetCategory: (ids, payload) =>
+    request('/api/transactions/batch/category', {
+      method: 'POST',
+      body: JSON.stringify({ ids, ...payload }),
+    }),
+  batchSetTags: (ids, payload) =>
+    request('/api/transactions/batch/tags', {
+      method: 'POST',
+      body: JSON.stringify({ ids, ...payload }),
+    }),
+  batchRestoreTrash: (ids) =>
+    request('/api/trash/batch/restore', { method: 'POST', body: JSON.stringify({ ids }) }),
 
   // 统计
   stats: (params = {}) => {
@@ -83,6 +127,31 @@ export const api = {
   deleteRule: (id) => request(`/api/rules/${id}`, { method: 'DELETE' }),
   applyRules: () => request('/api/classify/apply', { method: 'POST' }),
 
+  // 标签
+  listTags: () => request('/api/tags'),
+  createTag: (name) =>
+    request('/api/tags', { method: 'POST', body: JSON.stringify({ name }) }),
+  deleteTag: (id) => request(`/api/tags/${id}`, { method: 'DELETE' }),
+  setTransactionTags: (id, tagIds) =>
+    request(`/api/transactions/${id}/tags`, {
+      method: 'PUT',
+      body: JSON.stringify({ tag_ids: tagIds }),
+    }),
+
+  // 提醒与还款提醒配置
+  listReminders: (status = 'pending') => request(`/api/reminders?status=${status}`),
+  setReminderStatus: (id, status) =>
+    request(`/api/reminders/${id}/status`, {
+      method: 'POST',
+      body: JSON.stringify({ status }),
+    }),
+  getRepaymentConfig: () => request('/api/config/repayment-remind-days'),
+  setRepaymentConfig: (days) =>
+    request('/api/config/repayment-remind-days', {
+      method: 'PUT',
+      body: JSON.stringify({ days }),
+    }),
+
   // 导入
   listImportFiles: () => request('/api/import/files'),
   undoImport: (id) => request(`/api/import/files/${id}/revoke`, { method: 'POST' }),
@@ -90,6 +159,7 @@ export const api = {
   // 回收站
   listTrash: () => request('/api/trash'),
   restoreTransaction: (id) => request(`/api/trash/${id}/restore`, { method: 'POST' }),
+  purgeTransaction: (id) => request(`/api/trash/${id}`, { method: 'DELETE' }),
 
   // 配对与设备
   authState: () => request('/api/auth/state'),
@@ -113,12 +183,13 @@ export const ACCOUNT_TYPES = [
   { value: 'cash', label: '现金' },
   { value: 'debit', label: '储蓄卡' },
   { value: 'credit_card', label: '信用卡' },
-  { value: 'alipay', label: '支付宝' },
-  { value: 'wechat', label: '微信' },
+  { value: 'platform', label: '平台账户' },
   { value: 'investment', label: '投资' },
 ]
 
 export function accountTypeLabel(v) {
+  // 兼容旧数据/旧缓存：合并前支付宝、微信是独立类型（ADR-0011）
+  if (v === 'alipay' || v === 'wechat') return '平台账户'
   return ACCOUNT_TYPES.find((t) => t.value === v)?.label ?? v
 }
 

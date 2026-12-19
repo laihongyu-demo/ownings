@@ -147,6 +147,7 @@ func weChatRecord(row []string, col map[string]int) (Record, bool, string) {
 		Direction:      dir,
 		Merchant:       get("交易对方"),
 		RawDescription: get("商品"),
+		RawCategory:    get("交易类型"),
 		Memo:           get("备注"),
 		Status:         status,
 		ExternalID:     "wechat:" + get("交易单号"),

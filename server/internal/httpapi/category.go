@@ -229,31 +229,39 @@ func (a *API) statsSummary(w http.ResponseWriter, r *http.Request) {
 	type catDTO struct {
 		CategoryID *int64 `json:"category_id,omitempty"`
 		Name       string `json:"name"`
+		ParentID   *int64 `json:"parent_id,omitempty"`
+		RootID     *int64 `json:"root_id,omitempty"`
 		Income     int64  `json:"income_cents"`
 		Expense    int64  `json:"expense_cents"`
+		Gross      int64  `json:"gross_expense_cents"`
 	}
 	type monthDTO struct {
 		Month   string `json:"month"`
 		Income  int64  `json:"income_cents"`
 		Expense int64  `json:"expense_cents"`
+		Gross   int64  `json:"gross_expense_cents"`
 	}
 
 	cats := make([]catDTO, 0, len(summary.ByCategory))
 	for _, c := range summary.ByCategory {
-		cats = append(cats, catDTO{CategoryID: c.CategoryID, Name: c.Name, Income: c.Income, Expense: c.Expense})
+		cats = append(cats, catDTO{
+			CategoryID: c.CategoryID, Name: c.Name, ParentID: c.ParentID, RootID: c.RootID,
+			Income: c.Income, Expense: c.Expense, Gross: c.Gross,
+		})
 	}
 	months := make([]monthDTO, 0, len(summary.ByMonth))
 	for _, m := range summary.ByMonth {
-		months = append(months, monthDTO{Month: m.Month, Income: m.Income, Expense: m.Expense})
+		months = append(months, monthDTO{Month: m.Month, Income: m.Income, Expense: m.Expense, Gross: m.Gross})
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"from":          from.Format("2006-01-02"),
-		"to":            to.Format("2006-01-02"),
-		"income_cents":  summary.Income,
-		"expense_cents": summary.Expense,
-		"net_cents":     summary.Income - summary.Expense,
-		"by_category":   cats,
-		"by_month":      months,
+		"from":                from.Format("2006-01-02"),
+		"to":                  to.Format("2006-01-02"),
+		"income_cents":        summary.Income,
+		"expense_cents":       summary.Expense,
+		"gross_expense_cents": summary.GrossExpense,
+		"net_cents":           summary.Income - summary.Expense,
+		"by_category":         cats,
+		"by_month":            months,
 	})
 }

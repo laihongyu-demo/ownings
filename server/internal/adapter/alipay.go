@@ -206,6 +206,7 @@ func alipayRecord(row []string, col map[string]int) (Record, bool, string) {
 		Direction:      dir,
 		Merchant:       get("交易对方"),
 		RawDescription: get("商品名称"),
+		RawCategory:    get("类型"),
 		Memo:           "",
 		Status:         status,
 		ExternalID:     "alipay:" + get("交易号"),

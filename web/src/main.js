@@ -1,4 +1,4 @@
-﻿import { createApp } from 'vue'
+import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import App from './App.vue'
 import './style.css'
@@ -9,6 +9,7 @@ import Import from './views/Import.vue'
 import Stats from './views/Stats.vue'
 import Categories from './views/Categories.vue'
 import Settings from './views/Settings.vue'
+import Trash from './views/Trash.vue'
 import Pair from './views/Pair.vue'
 import Mobile from './views/Mobile.vue'
 
@@ -24,6 +25,7 @@ const router = createRouter({
     { path: '/import', name: 'import', component: Import, meta: { title: '导入' } },
     { path: '/stats', name: 'stats', component: Stats, meta: { title: '统计' } },
     { path: '/categories', name: 'categories', component: Categories, meta: { title: '分类' } },
+    { path: '/trash', name: 'trash', component: Trash, meta: { title: '回收站' } },
     { path: '/settings', name: 'settings', component: Settings, meta: { title: '设置' } },
     // 扫码进来直接到配对页；#/pair?code=xxx
     { path: '/pair', name: 'pair', component: Pair, meta: { title: '配对' } },
