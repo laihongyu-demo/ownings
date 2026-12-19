@@ -64,7 +64,7 @@ func TestTrash_SoftDeleteAndRestore(t *testing.T) {
 func TestTrash_TransferPairHandledTogether(t *testing.T) {
 	_, s := setup(t)
 	from := mustCreateAccount(t, s, store.AccountDebit, 100000)
-	to := mustCreateAccount(t, s, store.AccountWechat, 0)
+	to := mustCreateAccount(t, s, store.AccountPlatform, 0)
 
 	f, tt, err := s.CreateTransfer(store.TransferInput{
 		FromAccountID: from.ID, ToAccountID: to.ID, Amount: 30000,

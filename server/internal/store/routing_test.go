@@ -12,7 +12,7 @@ func TestRouteGroupRecords(t *testing.T) {
 	_, s := setup(t)
 	g, _ := s.CreateAccountGroup("支付宝", "platform")
 	balance, _ := s.CreateAccount(store.CreateAccountInput{
-		Name: "支付宝余额", Type: store.AccountAlipay,
+		Name: "支付宝余额", Type: store.AccountPlatform,
 		OpeningDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), GroupID: &g.ID,
 	})
 	yuebao, _ := s.CreateAccount(store.CreateAccountInput{
@@ -62,7 +62,7 @@ func TestRouteGroupRecords_RequiresDefault(t *testing.T) {
 	_, s := setup(t)
 	g, _ := s.CreateAccountGroup("支付宝", "platform")
 	if _, err := s.CreateAccount(store.CreateAccountInput{
-		Name: "支付宝余额", Type: store.AccountAlipay,
+		Name: "支付宝余额", Type: store.AccountPlatform,
 		OpeningDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), GroupID: &g.ID,
 	}); err != nil {
 		t.Fatalf("建账户失败: %v", err)
@@ -98,7 +98,7 @@ func TestCommitImportRouted_SplitsAccounts(t *testing.T) {
 	_, s := setup(t)
 	g, _ := s.CreateAccountGroup("支付宝", "platform")
 	balance, _ := s.CreateAccount(store.CreateAccountInput{
-		Name: "支付宝余额", Type: store.AccountAlipay,
+		Name: "支付宝余额", Type: store.AccountPlatform,
 		OpeningDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), GroupID: &g.ID,
 	})
 	yuebao, _ := s.CreateAccount(store.CreateAccountInput{

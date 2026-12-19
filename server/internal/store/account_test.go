@@ -99,7 +99,7 @@ func TestBalance_IncomeAndExpense(t *testing.T) {
 
 func TestBalance_NeutralIsIgnored(t *testing.T) {
 	d, s := setup(t)
-	acc := mustCreateAccount(t, s, store.AccountAlipay, 10000)
+	acc := mustCreateAccount(t, s, store.AccountPlatform, 10000)
 
 	day := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
 	// 不计收支：余额宝申购等，M1 阶段不参与余额（ADR-0005）
@@ -151,7 +151,7 @@ func TestBalance_DuplicateStillCounted(t *testing.T) {
 func TestBalance_TransferAffectsBalance(t *testing.T) {
 	d, s := setup(t)
 	from := mustCreateAccount(t, s, store.AccountDebit, 100000)
-	to := mustCreateAccount(t, s, store.AccountWechat, 0)
+	to := mustCreateAccount(t, s, store.AccountPlatform, 0)
 
 	day := time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC)
 	// 转账成对：一笔出、一笔入，各自影响余额，但不计收支

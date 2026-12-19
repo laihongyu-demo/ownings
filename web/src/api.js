@@ -183,12 +183,13 @@ export const ACCOUNT_TYPES = [
   { value: 'cash', label: '现金' },
   { value: 'debit', label: '储蓄卡' },
   { value: 'credit_card', label: '信用卡' },
-  { value: 'alipay', label: '支付宝' },
-  { value: 'wechat', label: '微信' },
+  { value: 'platform', label: '平台账户' },
   { value: 'investment', label: '投资' },
 ]
 
 export function accountTypeLabel(v) {
+  // 兼容旧数据/旧缓存：合并前支付宝、微信是独立类型（ADR-0011）
+  if (v === 'alipay' || v === 'wechat') return '平台账户'
   return ACCOUNT_TYPES.find((t) => t.value === v)?.label ?? v
 }
 

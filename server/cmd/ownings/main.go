@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/laihongyu-demo/ownings/server/internal/db"
@@ -148,19 +149,31 @@ func cmdMigrate(args []string) error {
 	}
 }
 
-// splitMigrateArgs 把子命令从参数里摘出来，其余参数留给 flag 解析。
-// 这样 `migrate up --data X` 与 `migrate --data X up` 都能工作。
+// splitMigrateArgs 把参数拆成「子命令」「位置参数」「flag」三部分，
+// 并把 flag 排在位置参数之前 —— Go 的 flag 解析遇到第一个位置参数就停下，
+// 否则 `migrate down 1 --data X` 里的 --data 会被静默忽略（曾因此误回滚真实库）。
+// 支持：`migrate up --data X`、`migrate --data X up`、`migrate down 1 --data X`。
 func splitMigrateArgs(args []string) (sub string, rest []string) {
-	for i, a := range args {
-		switch a {
-		case "status", "up", "down":
-			out := make([]string, 0, len(args)-1)
-			out = append(out, args[:i]...)
-			out = append(out, args[i+1:]...)
-			return a, out
+	var flags, positionals []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			flags = append(flags, a)
+			// 形如 --data X 的 flag，把下一个 token 当作它的值
+			if !strings.Contains(a, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				flags = append(flags, args[i+1])
+				i++
+			}
+			continue
 		}
+		positionals = append(positionals, a)
 	}
-	return "", args
+	if len(positionals) > 0 {
+		sub = positionals[0]
+		positionals = positionals[1:]
+	}
+	rest = append(append([]string{}, flags...), positionals...)
+	return sub, rest
 }
 
 func versionLabel(v int) string {

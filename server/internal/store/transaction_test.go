@@ -94,7 +94,7 @@ func TestCreateTransaction_UnknownAccount(t *testing.T) {
 func TestCreateTransfer_CreatesPair(t *testing.T) {
 	d, s := setup(t)
 	from := mustCreateAccount(t, s, store.AccountDebit, 100000)
-	to := mustCreateAccount(t, s, store.AccountWechat, 0)
+	to := mustCreateAccount(t, s, store.AccountPlatform, 0)
 
 	// 需要一个 ID 不同的第二个账户：必须重建，因为 mustCreateAccount 名称相同但允许
 	f, tt, err := s.CreateTransfer(store.TransferInput{
@@ -163,7 +163,7 @@ func TestCreateTransfer_RejectsSameAccount(t *testing.T) {
 func TestCreateTransfer_RejectsInactiveOrUnknown(t *testing.T) {
 	_, s := setup(t)
 	a := mustCreateAccount(t, s, store.AccountDebit, 10000)
-	b := mustCreateAccount(t, s, store.AccountWechat, 0)
+	b := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	if err := s.SetActive(b.ID, false); err != nil {
 		t.Fatalf("停用失败: %v", err)
 	}
@@ -184,7 +184,7 @@ func TestCreateTransfer_RejectsInactiveOrUnknown(t *testing.T) {
 func TestCreateTransfer_NonPositiveAmount(t *testing.T) {
 	_, s := setup(t)
 	a := mustCreateAccount(t, s, store.AccountDebit, 10000)
-	b := mustCreateAccount(t, s, store.AccountWechat, 0)
+	b := mustCreateAccount(t, s, store.AccountPlatform, 0)
 
 	if _, _, err := s.CreateTransfer(store.TransferInput{
 		FromAccountID: a.ID, ToAccountID: b.ID, Amount: 0, OccurDate: day,
@@ -287,7 +287,7 @@ func TestTemplates_RejectNeutralAndNegative(t *testing.T) {
 
 func TestUpdateTransaction_DisplayNameAndCategory(t *testing.T) {
 	d, s := setup(t)
-	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	acc := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	food, err := s.CreateCategory("T_餐饮2", nil, "expense")
 	if err != nil {
 		t.Fatalf("建分类失败: %v", err)
@@ -344,7 +344,7 @@ func TestUpdateTransaction_RejectsInvalid(t *testing.T) {
 
 func TestCreateRefund_LinkedAndNetsOut(t *testing.T) {
 	d, s := setup(t)
-	acc := mustCreateAccount(t, s, store.AccountAlipay, 10000)
+	acc := mustCreateAccount(t, s, store.AccountPlatform, 10000)
 	food, _ := s.CreateCategory("T_退款餐饮", nil, "expense")
 
 	day := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)

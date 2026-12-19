@@ -84,7 +84,7 @@ func TestCategories_CannotDeleteWhenInUse(t *testing.T) {
 
 func TestRules_MatchAndApply(t *testing.T) {
 	d, s := setup(t)
-	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	acc := mustCreateAccount(t, s, store.AccountPlatform, 0)
 
 	food, _ := s.CreateCategory("T_餐饮", nil, "expense")
 	transport, _ := s.CreateCategory("T_交通", nil, "expense")
@@ -144,7 +144,7 @@ func TestRules_MatchAndApply(t *testing.T) {
 func TestRules_AmountRangeAndAccount(t *testing.T) {
 	d, s := setup(t)
 	a := mustCreateAccount(t, s, store.AccountDebit, 0)
-	b := mustCreateAccount(t, s, store.AccountWechat, 0)
+	b := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	big, _ := s.CreateCategory("T_大额", nil, "expense")
 	byAccount, _ := s.CreateCategory("T_微信", nil, "expense")
 
@@ -189,7 +189,7 @@ func TestRules_AmountRangeAndAccount(t *testing.T) {
 // 手工归类 + 「记住规则」形成学习闭环。
 func TestSetTransactionCategory_RemembersRule(t *testing.T) {
 	d, s := setup(t)
-	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	acc := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	food, _ := s.CreateCategory("T_餐饮", nil, "expense")
 
 	txID := insertNamedTx(t, d, acc.ID, time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC), 2350, "expense", "肯德基宅急送", "")
@@ -221,7 +221,7 @@ func TestSetTransactionCategory_RemembersRule(t *testing.T) {
 
 func TestStatsSummary_BreakdownAndFilters(t *testing.T) {
 	d, s := setup(t)
-	acc := mustCreateAccount(t, s, store.AccountAlipay, 0)
+	acc := mustCreateAccount(t, s, store.AccountPlatform, 0)
 	food, _ := s.CreateCategory("T_餐饮", nil, "expense")
 
 	day := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)

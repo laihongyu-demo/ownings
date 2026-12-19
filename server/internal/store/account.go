@@ -22,8 +22,7 @@ const (
 	AccountCash       AccountType = "cash"
 	AccountDebit      AccountType = "debit"
 	AccountCreditCard AccountType = "credit_card"
-	AccountAlipay     AccountType = "alipay"
-	AccountWechat     AccountType = "wechat"
+	AccountPlatform   AccountType = "platform" // 支付宝/微信等平台账户（ADR-0011）
 	AccountInvestment AccountType = "investment"
 )
 
@@ -31,8 +30,7 @@ var validAccountTypes = map[AccountType]bool{
 	AccountCash:       true,
 	AccountDebit:      true,
 	AccountCreditCard: true,
-	AccountAlipay:     true,
-	AccountWechat:     true,
+	AccountPlatform:   true,
 	AccountInvestment: true,
 }
 
@@ -422,6 +420,10 @@ func scanAccount(r rowScanner) (*Account, error) {
 	if dueDay.Valid {
 		v := int(dueDay.Int64)
 		a.DueDay = &v
+	}
+	// 兼容旧值：历史数据里可能仍是 alipay / wechat（ADR-0011 合并前）
+	if typ == "alipay" || typ == "wechat" {
+		typ = string(AccountPlatform)
 	}
 	a.Type = AccountType(typ)
 	a.IsActive = isActive == 1

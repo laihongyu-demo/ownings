@@ -95,7 +95,7 @@ func TestAccountGroup_ThroughAccountAPI(t *testing.T) {
 	g, _ := s.CreateAccountGroup("支付宝", "platform")
 
 	acc, err := s.CreateAccount(store.CreateAccountInput{
-		Name: "支付宝余额", Type: store.AccountAlipay,
+		Name: "支付宝余额", Type: store.AccountPlatform,
 		OpeningDate: time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC), GroupID: &g.ID,
 	})
 	if err != nil {
