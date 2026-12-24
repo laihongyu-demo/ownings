@@ -127,6 +127,14 @@ export const api = {
   deleteRule: (id) => request(`/api/rules/${id}`, { method: 'DELETE' }),
   applyRules: () => request('/api/classify/apply', { method: 'POST' }),
 
+  // 物品类目与模板（M2-01，需求 7.5.1）
+  listItemCategories: () => request('/api/item-categories'),
+  createItemCategory: (payload) =>
+    request('/api/item-categories', { method: 'POST', body: JSON.stringify(payload) }),
+  updateItemCategory: (id, payload) =>
+    request(`/api/item-categories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteItemCategory: (id) => request(`/api/item-categories/${id}`, { method: 'DELETE' }),
+
   // 标签
   listTags: () => request('/api/tags'),
   createTag: (name) =>
