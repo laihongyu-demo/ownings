@@ -1,4 +1,4 @@
-﻿<script setup>
+<script setup>
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { computed, onMounted, ref } from 'vue'
 import { authorized, authChecked, refreshAuth } from './auth.js'
@@ -18,6 +18,7 @@ const nav = [
   { to: '/import', label: '导入' },
   { to: '/stats', label: '统计' },
   { to: '/categories', label: '分类' },
+  { to: '/items/categories', label: '物品' },
   { to: '/settings', label: '设置' },
 ]
 </script>
@@ -37,7 +38,7 @@ const nav = [
         v-for="item in nav"
         :key="item.to"
         :to="item.to"
-        class="flex-1 rounded-xl px-3 py-2 text-center text-sm transition"
+        class="flex-1 whitespace-nowrap rounded-xl px-1.5 py-2 text-center text-xs transition sm:px-3 sm:text-sm"
         active-class="bg-ink text-white"
       >
         {{ item.label }}

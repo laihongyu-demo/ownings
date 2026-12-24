@@ -121,6 +121,12 @@ func (a *API) Routes() http.Handler {
 		r.Post("/", a.createCategory)
 		r.Delete("/{id}", a.deleteCategory)
 	})
+	r.Route("/api/item-categories", func(r chi.Router) {
+		r.Get("/", a.listItemCategories)
+		r.Post("/", a.createItemCategory)
+		r.Patch("/{id}", a.updateItemCategory)
+		r.Delete("/{id}", a.deleteItemCategory)
+	})
 	r.Route("/api/rules", func(r chi.Router) {
 		r.Get("/", a.listRules)
 		r.Post("/", a.createRule)
