@@ -135,6 +135,14 @@ export const api = {
     request(`/api/item-categories/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteItemCategory: (id) => request(`/api/item-categories/${id}`, { method: 'DELETE' }),
 
+  // 位置管理（M2-03，需求 7.5.5）
+  listLocations: () => request('/api/locations'),
+  createLocation: (payload) =>
+    request('/api/locations', { method: 'POST', body: JSON.stringify(payload) }),
+  updateLocation: (id, payload) =>
+    request(`/api/locations/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteLocation: (id) => request(`/api/locations/${id}`, { method: 'DELETE' }),
+
   // 标签
   listTags: () => request('/api/tags'),
   createTag: (name) =>

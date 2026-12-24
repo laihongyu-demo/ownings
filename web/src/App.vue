@@ -12,13 +12,18 @@ const showAuthBanner = computed(
 
 onMounted(refreshAuth)
 
+// 「物品」是分区入口，其下多个子页都应保持高亮；其余主导航按路径前缀判断。
+function isNavActive(to) {
+  return route.path === to || route.path.startsWith(`${to}/`)
+}
+
 const nav = [
   { to: '/overview', label: '总览' },
   { to: '/transactions', label: '流水' },
   { to: '/import', label: '导入' },
   { to: '/stats', label: '统计' },
   { to: '/categories', label: '分类' },
-  { to: '/items/categories', label: '物品' },
+  { to: '/items', label: '物品' },
   { to: '/settings', label: '设置' },
 ]
 </script>
@@ -39,7 +44,7 @@ const nav = [
         :key="item.to"
         :to="item.to"
         class="flex-1 whitespace-nowrap rounded-xl px-1.5 py-2 text-center text-xs transition sm:px-3 sm:text-sm"
-        active-class="bg-ink text-white"
+        :class="isNavActive(item.to) ? 'bg-ink text-white' : ''"
       >
         {{ item.label }}
       </RouterLink>
