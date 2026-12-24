@@ -191,6 +191,13 @@ func (s *Store) DeleteLocation(id int64) error {
 	if children > 0 {
 		return fmt.Errorf("%w: 还有 %d 个子位置，请先处理子位置", ErrInvalid, children)
 	}
+	var items int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM item WHERE location_id = ?`, id).Scan(&items); err != nil {
+		return fmt.Errorf("检查位置下的物品失败: %w", err)
+	}
+	if items > 0 {
+		return fmt.Errorf("%w: 还有 %d 个物品使用该位置，无法删除", ErrInvalid, items)
+	}
 	res, err := s.db.Exec(`DELETE FROM location WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("删除位置失败: %w", err)

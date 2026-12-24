@@ -143,6 +143,25 @@ export const api = {
     request(`/api/locations/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteLocation: (id) => request(`/api/locations/${id}`, { method: 'DELETE' }),
 
+  // 物品档案与照片（M2-02，需求 7.5.2 / 7.5.3）
+  listItems: (draft) =>
+    request(`/api/items${draft === undefined || draft === null ? '' : `?draft=${draft}`}`),
+  getItem: (id) => request(`/api/items/${id}`),
+  createItem: (payload) =>
+    request('/api/items', { method: 'POST', body: JSON.stringify(payload) }),
+  updateItem: (id, payload) =>
+    request(`/api/items/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  uploadItemPhoto: (itemId, file) => {
+    const fd = new FormData()
+    fd.append('file', file, file.name)
+    // 不指定 Content-Type，让浏览器自动带上 multipart boundary。
+    return request(`/api/items/${itemId}/photos`, { method: 'POST', body: fd, headers: {} })
+  },
+  setMainItemPhoto: (itemId, photoId) =>
+    request(`/api/items/${itemId}/photos/${photoId}/main`, { method: 'PUT' }),
+  deleteItemPhoto: (itemId, photoId) =>
+    request(`/api/items/${itemId}/photos/${photoId}`, { method: 'DELETE' }),
+
   // 标签
   listTags: () => request('/api/tags'),
   createTag: (name) =>

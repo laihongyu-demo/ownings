@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/laihongyu-demo/ownings/server/internal/pairing"
+	"github.com/laihongyu-demo/ownings/server/internal/photos"
 	"github.com/laihongyu-demo/ownings/server/internal/store"
 )
 
@@ -21,11 +22,13 @@ type API struct {
 	Web http.Handler
 	// Pairing 管理局域网配对的短时配对码。
 	Pairing *pairing.Manager
+	// Photos 管理数据目录下的物品照片文件（M2-02）。
+	Photos *photos.Manager
 }
 
-// New 构造 API。
-func New(s *store.Store) *API {
-	return &API{Store: s, Pairing: pairing.NewManager()}
+// New 构造 API；dataDir 是应用数据目录，照片存放在其 uploads/ 子目录。
+func New(s *store.Store, dataDir string) *API {
+	return &API{Store: s, Pairing: pairing.NewManager(), Photos: photos.NewManager(dataDir)}
 }
 
 // Routes 注册路由。
@@ -133,6 +136,17 @@ func (a *API) Routes() http.Handler {
 		r.Patch("/{id}", a.updateLocation)
 		r.Delete("/{id}", a.deleteLocation)
 	})
+	r.Route("/api/items", func(r chi.Router) {
+		r.Get("/", a.listItems)
+		r.Post("/", a.createItem)
+		r.Get("/{id}", a.getItem)
+		r.Patch("/{id}", a.updateItem)
+		r.Post("/{id}/photos", a.uploadItemPhoto)
+		r.Put("/{id}/photos/{photoId}/main", a.setMainItemPhoto)
+		r.Delete("/{id}/photos/{photoId}", a.deleteItemPhoto)
+	})
+	r.Get("/api/item-photos/{id}/file", a.getItemPhotoFile)
+	r.Get("/api/item-photos/{id}/thumb", a.getItemPhotoThumb)
 	r.Route("/api/rules", func(r chi.Router) {
 		r.Get("/", a.listRules)
 		r.Post("/", a.createRule)

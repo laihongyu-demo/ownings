@@ -32,8 +32,9 @@ type apiItemCategoryList struct {
 	Categories []apiItemCategory `json:"categories"`
 }
 
-func newAPITestServer(t *testing.T) http.Handler {
+func newAPITestServerAndData(t *testing.T) (http.Handler, string) {
 	t.Helper()
+	dataDir := t.TempDir()
 	d, err := db.Open(":memory:")
 	if err != nil {
 		t.Fatalf("打开内存库失败: %v", err)
@@ -42,7 +43,13 @@ func newAPITestServer(t *testing.T) http.Handler {
 	if _, err := migrate.Up(d, migrate.UpOptions{}); err != nil {
 		t.Fatalf("迁移失败: %v", err)
 	}
-	return httpapi.New(store.New(d)).Routes()
+	return httpapi.New(store.New(d), dataDir).Routes(), dataDir
+}
+
+func newAPITestServer(t *testing.T) http.Handler {
+	t.Helper()
+	h, _ := newAPITestServerAndData(t)
+	return h
 }
 
 // apiTestRequest 发本机请求（L0 放行，无需配对）。body 为 string 时按原始文本发送，
