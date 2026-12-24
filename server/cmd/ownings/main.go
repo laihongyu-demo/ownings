@@ -207,7 +207,7 @@ func cmdServe(args []string) error {
 			filepath.Join(dir, "backup"), err)
 	}
 
-	api := httpapi.New(store.New(database))
+	api := httpapi.New(store.New(database), dir)
 	api.Web = web.Handler()
 	srv := &http.Server{
 		Addr:              *addr,

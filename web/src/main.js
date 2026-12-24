@@ -11,6 +11,9 @@ import Categories from './views/Categories.vue'
 import ItemLayout from './views/ItemLayout.vue'
 import ItemCategories from './views/ItemCategories.vue'
 import ItemLocations from './views/ItemLocations.vue'
+import ItemArchive from './views/ItemArchive.vue'
+import ItemDrafts from './views/ItemDrafts.vue'
+import ItemEdit from './views/ItemEdit.vue'
 import Settings from './views/Settings.vue'
 import Trash from './views/Trash.vue'
 import Pair from './views/Pair.vue'
@@ -32,7 +35,11 @@ const router = createRouter({
       path: '/items',
       component: ItemLayout,
       children: [
-        { path: '', redirect: '/items/categories' },
+        { path: '', redirect: '/items/archive' },
+        { path: 'archive', name: 'item-archive', component: ItemArchive, meta: { title: '物品 · 档案' } },
+        { path: 'drafts', name: 'item-drafts', component: ItemDrafts, meta: { title: '物品 · 草稿箱' } },
+        { path: 'new', name: 'item-new', component: ItemEdit, meta: { title: '物品 · 新建' } },
+        { path: ':id/edit', name: 'item-edit', component: ItemEdit, meta: { title: '物品 · 编辑' } },
         { path: 'categories', name: 'item-categories', component: ItemCategories, meta: { title: '物品 · 类目模板' } },
         { path: 'locations', name: 'item-locations', component: ItemLocations, meta: { title: '物品 · 位置管理' } },
       ],

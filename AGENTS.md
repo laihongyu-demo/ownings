@@ -126,7 +126,7 @@ go run ./server/cmd/ownings migrate down
 | `github.com/robfig/cron/v3` | 定时任务 | v3.0.1 |
 | `github.com/pquerna/otp` | TOTP 2FA | v1.5.0 |
 | `github.com/skip2/go-qrcode` | 配对二维码 | v0.0.0-20200617195104-da1b6568686e |
-| `github.com/disintegration/imaging` | 缩略图 | 待引入（M2） |
+| `github.com/disintegration/imaging` | 物品照片方向纠正、压缩与缩略图（M2-02 引入，ADR-0012） | v1.6.2（随 `golang.org/x/image` v0.44.0，纯 Go） |
 | `golang.org/x/text` | GB18030 / GBK 解码（支付宝账单） | v0.43.0（ADR-0001） |
 | `github.com/ledongthuc/pdf` | PDF 文本提取（银行流水） | v0.0.0-20261209143936（ADR-0001，BSD-3，纯 Go） |
 

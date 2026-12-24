@@ -1,5 +1,25 @@
 <script setup>
-import { RouterLink, RouterView } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
+
+const route = useRoute()
+const tabs = [
+  { to: '/items/archive', label: '物品档案' },
+  { to: '/items/drafts', label: '草稿箱' },
+  { to: '/items/categories', label: '类目模板' },
+  { to: '/items/locations', label: '位置管理' },
+]
+
+function isActive(to) {
+  // 新建/编辑页属于物品档案流程，保持「物品档案」页签高亮。
+  if (to === '/items/archive') {
+    return (
+      route.path.startsWith('/items/archive') ||
+      route.path === '/items/new' ||
+      /^\/items\/\d+\/edit$/.test(route.path)
+    )
+  }
+  return route.path === to || route.path.startsWith(`${to}/`)
+}
 </script>
 
 <template>
@@ -10,18 +30,13 @@ import { RouterLink, RouterView } from 'vue-router'
       aria-label="物品功能"
     >
       <RouterLink
-        to="/items/categories"
-        class="rounded-lg px-3 py-1.5 text-black/50 transition"
-        active-class="bg-ink text-white"
+        v-for="tab in tabs"
+        :key="tab.to"
+        :to="tab.to"
+        class="rounded-lg px-3 py-1.5 transition"
+        :class="isActive(tab.to) ? 'bg-ink text-white' : 'text-black/50 hover:bg-black/[0.04]'"
       >
-        类目模板
-      </RouterLink>
-      <RouterLink
-        to="/items/locations"
-        class="rounded-lg px-3 py-1.5 text-black/50 transition"
-        active-class="bg-ink text-white"
-      >
-        位置管理
+        {{ tab.label }}
       </RouterLink>
     </nav>
     <RouterView />

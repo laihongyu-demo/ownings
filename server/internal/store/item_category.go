@@ -235,6 +235,13 @@ func (s *Store) DeleteItemCategory(id int64) error {
 	if children > 0 {
 		return fmt.Errorf("%w: 还有 %d 个子类目，请先处理子类目", ErrInvalid, children)
 	}
+	var items int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM item WHERE category_id = ?`, id).Scan(&items); err != nil {
+		return fmt.Errorf("检查类目下的物品失败: %w", err)
+	}
+	if items > 0 {
+		return fmt.Errorf("%w: 还有 %d 个物品使用该分类，无法删除", ErrInvalid, items)
+	}
 	res, err := s.db.Exec(`DELETE FROM category WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("删除物品类目失败: %w", err)
