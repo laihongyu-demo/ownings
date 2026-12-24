@@ -32,7 +32,7 @@ type apiItemCategoryList struct {
 	Categories []apiItemCategory `json:"categories"`
 }
 
-func newItemCategoryTestServer(t *testing.T) http.Handler {
+func newAPITestServer(t *testing.T) http.Handler {
 	t.Helper()
 	d, err := db.Open(":memory:")
 	if err != nil {
@@ -45,9 +45,9 @@ func newItemCategoryTestServer(t *testing.T) http.Handler {
 	return httpapi.New(store.New(d)).Routes()
 }
 
-// itemRequest 发本机请求（L0 放行，无需配对）。body 为 string 时按原始文本发送，
+// apiTestRequest 发本机请求（L0 放行，无需配对）。body 为 string 时按原始文本发送，
 // 其他值用 JSON 编码；用于覆盖非法 JSON 与带 null 的 PATCH。
-func itemRequest(t *testing.T, h http.Handler, method, path string, body any) (int, []byte) {
+func apiTestRequest(t *testing.T, h http.Handler, method, path string, body any) (int, []byte) {
 	t.Helper()
 	var reader *bytes.Reader
 	switch v := body.(type) {
@@ -70,7 +70,7 @@ func itemRequest(t *testing.T, h http.Handler, method, path string, body any) (i
 	return rec.Code, rec.Body.Bytes()
 }
 
-func itemRaw(t *testing.T, body []byte) map[string]json.RawMessage {
+func apiTestRaw(t *testing.T, body []byte) map[string]json.RawMessage {
 	t.Helper()
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(body, &m); err != nil {
@@ -81,7 +81,7 @@ func itemRaw(t *testing.T, body []byte) map[string]json.RawMessage {
 
 func itemList(t *testing.T, h http.Handler) apiItemCategoryList {
 	t.Helper()
-	code, body := itemRequest(t, h, http.MethodGet, "/api/item-categories", nil)
+	code, body := apiTestRequest(t, h, http.MethodGet, "/api/item-categories", nil)
 	if code != http.StatusOK {
 		t.Fatalf("列出物品类目状态码 = %d，响应 %s", code, body)
 	}
@@ -94,7 +94,7 @@ func itemList(t *testing.T, h http.Handler) apiItemCategoryList {
 
 func itemCreate(t *testing.T, h http.Handler, payload map[string]any) (apiItemCategory, map[string]json.RawMessage) {
 	t.Helper()
-	code, body := itemRequest(t, h, http.MethodPost, "/api/item-categories", payload)
+	code, body := apiTestRequest(t, h, http.MethodPost, "/api/item-categories", payload)
 	if code != http.StatusCreated {
 		t.Fatalf("新建物品类目状态码 = %d，响应 %s", code, body)
 	}
@@ -102,18 +102,18 @@ func itemCreate(t *testing.T, h http.Handler, payload map[string]any) (apiItemCa
 	if err := json.Unmarshal(body, &c); err != nil {
 		t.Fatalf("解析新建响应失败: %v (%s)", err, body)
 	}
-	return c, itemRaw(t, body)
+	return c, apiTestRaw(t, body)
 }
 
-func itemJSONKeyString(raw map[string]json.RawMessage, key string) string {
+func apiTestJSONKeyString(raw map[string]json.RawMessage, key string) string {
 	return strings.TrimSpace(string(raw[key]))
 }
 
 func TestItemCategoryAPI_ListAndCreate(t *testing.T) {
-	h := newItemCategoryTestServer(t)
+	h := newAPITestServer(t)
 
 	// 列表：9 个预置类目，可空字段以 null 显式返回，便于前端区分未设置与 0。
-	code, body := itemRequest(t, h, http.MethodGet, "/api/item-categories", nil)
+	code, body := apiTestRequest(t, h, http.MethodGet, "/api/item-categories", nil)
 	if code != http.StatusOK {
 		t.Fatalf("列出初始类目状态码 = %d，响应 %s", code, body)
 	}
@@ -137,13 +137,13 @@ func TestItemCategoryAPI_ListAndCreate(t *testing.T) {
 	if electronicsRaw == nil {
 		t.Fatal("列表中没有预置的「电子/数码」")
 	}
-	if got := itemJSONKeyString(electronicsRaw, "residual_ratio"); got != "0.2" {
+	if got := apiTestJSONKeyString(electronicsRaw, "residual_ratio"); got != "0.2" {
 		t.Errorf("电子/数码 residual_ratio = %s，期望 0.2", got)
 	}
-	if got := itemJSONKeyString(electronicsRaw, "default_period_days"); got != "null" {
+	if got := apiTestJSONKeyString(electronicsRaw, "default_period_days"); got != "null" {
 		t.Errorf("电子/数码 default_period_days = %s，期望显式 null", got)
 	}
-	if got := itemJSONKeyString(electronicsRaw, "default_expire_warn_days"); got != "null" {
+	if got := apiTestJSONKeyString(electronicsRaw, "default_expire_warn_days"); got != "null" {
 		t.Errorf("电子/数码 default_expire_warn_days = %s，期望显式 null", got)
 	}
 
@@ -160,7 +160,7 @@ func TestItemCategoryAPI_ListAndCreate(t *testing.T) {
 		root.DefaultExpiryTracking || !root.SuggestCreateItem || root.CreatedAt == "" {
 		t.Errorf("新建根类目响应不符: %+v", root)
 	}
-	if got := itemJSONKeyString(rootRaw, "parent_id"); got != "null" {
+	if got := apiTestJSONKeyString(rootRaw, "parent_id"); got != "null" {
 		t.Errorf("根类目 parent_id = %s，期望 null", got)
 	}
 
@@ -175,10 +175,10 @@ func TestItemCategoryAPI_ListAndCreate(t *testing.T) {
 	if child.ResidualRatio == nil || *child.ResidualRatio != 0 {
 		t.Errorf("ρ=0 应保存为数值 0: %v", child.ResidualRatio)
 	}
-	if got := itemJSONKeyString(childRaw, "residual_ratio"); got != "0" {
+	if got := apiTestJSONKeyString(childRaw, "residual_ratio"); got != "0" {
 		t.Errorf("ρ=0 在 JSON 中 = %s，期望 0", got)
 	}
-	if got := itemJSONKeyString(childRaw, "default_expire_warn_days"); got != "null" {
+	if got := apiTestJSONKeyString(childRaw, "default_expire_warn_days"); got != "null" {
 		t.Errorf("未设置的临期天数 = %s，期望 null", got)
 	}
 
@@ -201,7 +201,7 @@ func TestItemCategoryAPI_ListAndCreate(t *testing.T) {
 		{"非法 JSON", "{"},
 	}
 	for _, tc := range badRequests {
-		code, resp := itemRequest(t, h, http.MethodPost, "/api/item-categories", tc.payload)
+		code, resp := apiTestRequest(t, h, http.MethodPost, "/api/item-categories", tc.payload)
 		if code != http.StatusBadRequest {
 			t.Errorf("%s: 状态码 = %d，期望 400，响应 %s", tc.name, code, resp)
 			continue
@@ -215,7 +215,7 @@ func TestItemCategoryAPI_ListAndCreate(t *testing.T) {
 	}
 
 	// 既有交易分类接口不受影响，仍是 V0006 预置的 14 个交易分类。
-	code, legacy := itemRequest(t, h, http.MethodGet, "/api/categories", nil)
+	code, legacy := apiTestRequest(t, h, http.MethodGet, "/api/categories", nil)
 	if code != http.StatusOK {
 		t.Fatalf("交易分类接口状态码 = %d，响应 %s", code, legacy)
 	}
@@ -231,7 +231,7 @@ func TestItemCategoryAPI_ListAndCreate(t *testing.T) {
 }
 
 func TestItemCategoryAPI_PatchSemantics(t *testing.T) {
-	h := newItemCategoryTestServer(t)
+	h := newAPITestServer(t)
 	root, _ := itemCreate(t, h, map[string]any{
 		"name": "T_PATCH根", "default_item_type": "asset", "residual_ratio": 0.10,
 	})
@@ -244,7 +244,7 @@ func TestItemCategoryAPI_PatchSemantics(t *testing.T) {
 
 	patch := func(path string, payload any) (int, []byte) {
 		t.Helper()
-		return itemRequest(t, h, http.MethodPatch, path, payload)
+		return apiTestRequest(t, h, http.MethodPatch, path, payload)
 	}
 	requireOK := func(step string, code int, body []byte) apiItemCategory {
 		t.Helper()
@@ -280,11 +280,11 @@ func TestItemCategoryAPI_PatchSemantics(t *testing.T) {
 	// 显式 null 清空可空字段：响应里必须是 null，而不是 0。
 	code, body = patch(childPath, map[string]any{"residual_ratio": nil, "default_period_days": nil})
 	got = requireOK("显式 null 清空", code, body)
-	raw := itemRaw(t, body)
+	raw := apiTestRaw(t, body)
 	if got.ResidualRatio != nil || got.DefaultPeriodDays != nil {
 		t.Errorf("显式 null 后字段应为 nil: %+v", got)
 	}
-	if itemJSONKeyString(raw, "residual_ratio") != "null" || itemJSONKeyString(raw, "default_period_days") != "null" {
+	if apiTestJSONKeyString(raw, "residual_ratio") != "null" || apiTestJSONKeyString(raw, "default_period_days") != "null" {
 		t.Errorf("清空字段在 JSON 中应为 null: %s", body)
 	}
 	if got.Name != "T_PATCH子改名" || got.DefaultExpireWarnDays == nil || *got.DefaultExpireWarnDays != 7 ||
@@ -347,23 +347,23 @@ func TestItemCategoryAPI_PatchSemantics(t *testing.T) {
 	}
 
 	// 删除：根类目还有子级 → 400；叶子 → 204；重复删除 → 404。
-	if code, resp := itemRequest(t, h, http.MethodDelete, rootPath, nil); code != http.StatusBadRequest {
+	if code, resp := apiTestRequest(t, h, http.MethodDelete, rootPath, nil); code != http.StatusBadRequest {
 		t.Errorf("删除有子级类目状态码 = %d，期望 400，响应 %s", code, resp)
 	} else if !strings.Contains(string(resp), "子类目") {
 		t.Errorf("拒绝删除时应说明有子类目，实际 %s", resp)
 	}
-	if code, resp := itemRequest(t, h, http.MethodDelete, childPath, nil); code != http.StatusNoContent {
+	if code, resp := apiTestRequest(t, h, http.MethodDelete, childPath, nil); code != http.StatusNoContent {
 		t.Errorf("删除叶子状态码 = %d，期望 204，响应 %s", code, resp)
 	} else if len(resp) != 0 {
 		t.Errorf("204 响应不应带响应体: %s", resp)
 	}
-	if code, _ := itemRequest(t, h, http.MethodDelete, childPath, nil); code != http.StatusNotFound {
+	if code, _ := apiTestRequest(t, h, http.MethodDelete, childPath, nil); code != http.StatusNotFound {
 		t.Errorf("重复删除状态码 = %d，期望 404", code)
 	}
-	if code, resp := itemRequest(t, h, http.MethodDelete, rootPath, nil); code != http.StatusNoContent {
+	if code, resp := apiTestRequest(t, h, http.MethodDelete, rootPath, nil); code != http.StatusNoContent {
 		t.Errorf("删除已无子级的根类目状态码 = %d，期望 204，响应 %s", code, resp)
 	}
-	if code, _ := itemRequest(t, h, http.MethodDelete, "/api/item-categories/999999", nil); code != http.StatusNotFound {
+	if code, _ := apiTestRequest(t, h, http.MethodDelete, "/api/item-categories/999999", nil); code != http.StatusNotFound {
 		t.Errorf("删除不存在类目状态码 = %d，期望 404", code)
 	}
 	if list := itemList(t, h); len(list.Categories) != 9 {

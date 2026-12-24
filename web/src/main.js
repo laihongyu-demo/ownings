@@ -8,7 +8,9 @@ import Transactions from './views/Transactions.vue'
 import Import from './views/Import.vue'
 import Stats from './views/Stats.vue'
 import Categories from './views/Categories.vue'
+import ItemLayout from './views/ItemLayout.vue'
 import ItemCategories from './views/ItemCategories.vue'
+import ItemLocations from './views/ItemLocations.vue'
 import Settings from './views/Settings.vue'
 import Trash from './views/Trash.vue'
 import Pair from './views/Pair.vue'
@@ -26,7 +28,15 @@ const router = createRouter({
     { path: '/import', name: 'import', component: Import, meta: { title: '导入' } },
     { path: '/stats', name: 'stats', component: Stats, meta: { title: '统计' } },
     { path: '/categories', name: 'categories', component: Categories, meta: { title: '分类' } },
-    { path: '/items/categories', name: 'item-categories', component: ItemCategories, meta: { title: '物品 · 类目模板' } },
+    {
+      path: '/items',
+      component: ItemLayout,
+      children: [
+        { path: '', redirect: '/items/categories' },
+        { path: 'categories', name: 'item-categories', component: ItemCategories, meta: { title: '物品 · 类目模板' } },
+        { path: 'locations', name: 'item-locations', component: ItemLocations, meta: { title: '物品 · 位置管理' } },
+      ],
+    },
     { path: '/trash', name: 'trash', component: Trash, meta: { title: '回收站' } },
     { path: '/settings', name: 'settings', component: Settings, meta: { title: '设置' } },
     // 扫码进来直接到配对页；#/pair?code=xxx
